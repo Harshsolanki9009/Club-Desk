@@ -112,7 +112,7 @@ Browser (Vanilla HTML / CSS / ES Modules)
          │
          │ HTTP + JSON + HttpOnly Session Cookie
          ▼
-Node.js HTTP Server (src/server.mjs, 127.0.0.1:PORT)
+Node.js HTTP Server (src/server.mjs, 0.0.0.0:PORT)
   ├── Static Asset Serving (/, /app.js, /style.css, /assets/*) with CSP Headers
   ├── Auth & RBAC Guardrails (src/auth.mjs)
   ├── Events, Tasks & Readiness Engine (src/planner.mjs)
@@ -193,7 +193,7 @@ Configure environment variables in your shell or process manager before starting
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
-| `PORT` | No | `3000` | HTTP port on `127.0.0.1` |
+| `PORT` | No | `3000` | HTTP port on `0.0.0.0` (automatically provided by platforms such as Render) |
 | `GEMINI_API_KEY` | For Ask AI only | *(unset)* | Server-side Google Gemini API key; if omitted, `/api/ai/ask` returns HTTP `503` without crashing the server |
 | `GEMINI_MODEL` | No | `gemini-3.1-flash-lite` | Gemini model identifier passed to `:generateContent` |
 | `CLUB_DB` | No | `data/club.sqlite` | SQLite file path (or `:memory:` for ephemeral/test runs) |
@@ -220,7 +220,19 @@ Start the application server:
 npm start
 ```
 
-Open **`http://127.0.0.1:3000/`** in your browser.
+Open **`http://127.0.0.1:3000/`** (or `http://localhost:3000/`) in your browser.
+
+### Render Deployment Notes
+
+Club Desk is compatible with Render Web Services without external dependencies:
+
+- **Host & Port Binding:** `src/server.mjs` binds to `0.0.0.0` and listens on `Number(process.env.PORT || 3000)`.
+- **Node Runtime:** Render must use **Node.js `22.13.0` or newer** (`package.json` `engines.node >= 22.13.0`).
+- **Build Command:** `npm run check` (verifies Node runtime version; zero third-party packages required).
+- **Start Command:** `npm start`
+- **Environment Variables:** Configure `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`) in Render Environment settings if using **Ask AI**.
+- **SQLite Persistence:** Without an attached Render Persistent Disk, container restarts reset ephemeral local files. Mount a persistent disk and point `CLUB_DB` (for example `/var/data/club.sqlite`) to retain accounts, events, registrations, and volunteer records across deploys.
+- **Starter Demo Accounts:** Remove or disable starter development accounts and quick-login buttons (`#demo-accounts`) before opening a public deployment.
 
 ### Additional Maintenance Scripts
 
