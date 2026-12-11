@@ -1,0 +1,752 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Club Desk · Acropolis Institute of Technology &amp; Research</title>
+  <link rel="icon" type="image/png" href="/assets/acropolis-icon.png">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <div id="portal" class="portal" hidden>
+    <header class="portal-bar">
+      <div class="portal-brand">
+        <img src="/assets/acropolis-logo.svg" alt="Acropolis Institute of Technology &amp; Research" class="inst-logo">
+        <span class="brand-divider" aria-hidden="true"></span>
+        <div class="brand"><span class="brand-mark" aria-hidden="true">C</span> Club Desk</div>
+        <span class="portal-college">AITR Campus Platform</span>
+      </div>
+      <nav class="portal-nav" aria-label="Portal navigation">
+        <button id="nav-student-dashboard" type="button" aria-pressed="false" hidden>Dashboard</button>
+        <button id="nav-public-events" type="button" aria-pressed="true">Explore Events</button>
+        <button id="nav-student-calendar" type="button" aria-pressed="false" hidden>Calendar</button>
+        <button id="nav-my-registrations" type="button" aria-pressed="false" hidden>My Registrations</button>
+        <button id="nav-student-volunteer" type="button" aria-pressed="false" hidden>Volunteering</button>
+        <button id="nav-student-notifications" type="button" aria-pressed="false" hidden>Notifications</button>
+        <button id="nav-student-profile" type="button" aria-pressed="false" hidden>Profile</button>
+        <button id="nav-workspace" type="button" hidden>Workspace</button>
+        <button id="nav-admin" type="button" hidden>Admin Console</button>
+        <div id="explore-menu-wrap" class="explore-menu-wrap" hidden>
+          <button id="nav-explore-more" type="button" aria-expanded="false" aria-haspopup="true">Campus Tools ▾</button>
+          <div id="explore-dropdown" class="explore-dropdown" hidden></div>
+        </div>
+      </nav>
+      <div class="portal-auth">
+        <span id="portal-user-badge" class="portal-user" hidden></span>
+        <button id="portal-signin" type="button">Sign in</button>
+        <button id="portal-signup" class="primary" type="button">Student Sign Up</button>
+        <button id="portal-signout" type="button" hidden>Sign out</button>
+      </div>
+    </header>
+    <main class="portal-main">
+      <p id="portal-notice" class="notice" role="status"></p>
+      <div id="portal-skeleton" class="skeleton-grid" hidden aria-hidden="true">
+        <div class="skeleton-box"></div><div class="skeleton-box"></div><div class="skeleton-box"></div>
+      </div>
+
+      <section id="student-dashboard-view" class="stack" hidden aria-labelledby="sd-heading">
+        <div class="section-head">
+          <h2 id="sd-heading">Student Dashboard</h2>
+          <span id="sd-welcome">Campus Overview</span>
+        </div>
+        <div id="sd-metrics" class="metrics"></div>
+        <div class="panel">
+          <div class="panel-top">
+            <h2>Quick Actions</h2>
+            <span class="reg-summary">Jump straight to registrations, calendar, or volunteer tasks</span>
+          </div>
+          <div class="ops-roles">
+            <button type="button" id="sd-go-explore" class="primary">Explore Upcoming Events</button>
+            <button type="button" id="sd-go-calendar">Open Event Calendar</button>
+            <button type="button" id="sd-go-volunteer">My Volunteer Tasks &amp; Issues</button>
+            <button type="button" id="sd-go-workspace">Club Task Board</button>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-top"><h2>Upcoming Registered Events</h2></div>
+          <ul id="sd-upcoming-list" class="records"></ul>
+          <p id="sd-upcoming-empty" class="empty" hidden></p>
+        </div>
+      </section>
+
+      <section id="public-list-view" aria-labelledby="portal-heading">
+        <section class="hero-grid">
+          <div class="hero-copy">
+            <div>
+              <p class="eyebrow-swiss">01 / Acropolis Institute of Technology &amp; Research</p>
+              <h1 id="portal-heading">Discover, compete &amp; volunteer on campus.</h1>
+              <p class="hero-lead">The centralized event discovery and volunteer operations portal for Acropolis clubs, technical societies, hackathons, and workshops.</p>
+            </div>
+            <div class="hero-actions">
+              <a href="#discovery-anchor" class="btn primary" id="hero-explore-btn">Browse Events</a>
+              <button type="button" id="hero-calendar-btn" class="btn-dark" hidden>View Event Calendar</button>
+              <button type="button" id="hero-signup-btn">Create Student Account</button>
+            </div>
+            <div id="hero-stats" class="hero-stats"></div>
+          </div>
+          <figure class="hero-media">
+            <img src="/assets/campus-hero.jpg" alt="Acropolis Institute of Technology and Research campus" loading="eager">
+            <figcaption class="hero-caption">
+              <span>Acropolis Campus · Indore</span>
+              <span>Central Event Desk</span>
+            </figcaption>
+          </figure>
+        </section>
+
+        <div id="discovery-anchor" class="discovery-bar">
+          <input id="public-search" type="search" placeholder="Search events, hackathons, venues, or keywords" aria-label="Search public events">
+          <select id="public-category" aria-label="Filter by category">
+            <option value="">All categories</option>
+          </select>
+          <select id="public-date-filter" aria-label="Filter by date window">
+            <option value="">All upcoming &amp; scheduled dates</option>
+            <option value="open">Open for registration</option>
+            <option value="30d">Next 30 days</option>
+            <option value="2026">2026 Season</option>
+            <option value="2027">2027 Season</option>
+          </select>
+          <button id="public-clear-filters" type="button" class="quiet">Reset</button>
+        </div>
+
+        <section id="filtered-results-block" class="section-block" hidden>
+          <div class="section-head">
+            <h2>Matching Events</h2>
+            <span id="filtered-count"></span>
+          </div>
+          <div id="filtered-events-grid" class="event-grid"></div>
+          <p id="public-empty" class="empty panel" hidden></p>
+        </section>
+
+        <section class="section-block" aria-labelledby="cat-heading">
+          <div class="section-head">
+            <h2 id="cat-heading">Explore by Category</h2>
+            <span>Click a discipline to filter</span>
+          </div>
+          <div id="category-strip" class="category-strip"></div>
+        </section>
+
+        <section id="featured-block" class="section-block" aria-labelledby="featured-heading">
+          <div class="section-head">
+            <h2 id="featured-heading">Featured Campus Events</h2>
+            <span>Spotlight &amp; Flagship Programs</span>
+          </div>
+          <div id="featured-events-grid" class="featured-grid"></div>
+        </section>
+
+        <section id="trending-block" class="section-block" aria-labelledby="trending-heading">
+          <div class="section-head">
+            <h2 id="trending-heading">Trending on Campus</h2>
+            <span>Sorted by Student Registrations &amp; Demand</span>
+          </div>
+          <div id="trending-events-grid" class="event-grid"></div>
+        </section>
+
+        <section id="upcoming-block" class="section-block" aria-labelledby="upcoming-heading">
+          <div class="section-head">
+            <h2 id="upcoming-heading">Upcoming Schedule</h2>
+            <span>Chronological Order</span>
+          </div>
+          <div id="public-events-grid" class="event-grid"></div>
+        </section>
+
+        <section id="recent-block" class="section-block" aria-labelledby="recent-heading">
+          <div class="section-head">
+            <h2 id="recent-heading">Recently Added</h2>
+            <span>Latest Club Listings</span>
+          </div>
+          <div id="recent-events-grid" class="event-grid"></div>
+        </section>
+
+        <section class="section-block" aria-labelledby="campus-heading">
+          <div class="section-head">
+            <h2 id="campus-heading">Acropolis Campus Life &amp; Announcements</h2>
+            <span>Official Institutional Highlights</span>
+          </div>
+          <div class="campus-strip">
+            <article class="campus-card">
+              <img src="/assets/campus-orientation.jpg" alt="Acropolis student orientation and onboarding">
+              <div>
+                <strong>Orientation &amp; Student Chapters</strong>
+                <p>Explore technical societies, E-Cell cohorts, and club leadership roles across AITR.</p>
+              </div>
+            </article>
+            <article class="campus-card">
+              <img src="/assets/campus-societies.jpg" alt="Acropolis student societies collaboration">
+              <div>
+                <strong>Volunteer Operations Desk</strong>
+                <p>Register for campus events first, then apply for verified volunteer shifts and roles.</p>
+              </div>
+            </article>
+            <article class="campus-card">
+              <img src="/assets/campus-sports.jpg" alt="Acropolis sports and extracurricular activities">
+              <div>
+                <strong>Notice on Sample Listings</strong>
+                <p>Events tagged DEMO are demonstration listings created for platform walkthroughs.</p>
+              </div>
+            </article>
+          </div>
+        </section>
+      </section>
+
+      <section id="public-detail-view" class="detail-card" hidden aria-labelledby="detail-title">
+        <div class="detail-hero">
+          <img id="detail-cover" src="/assets/campus-hero.jpg" alt="Event cover banner">
+        </div>
+        <div class="detail-inner">
+          <div><button id="detail-back" type="button" class="quiet">← Back to events</button></div>
+          <div class="detail-header">
+            <div>
+              <div class="detail-pills">
+                <span id="detail-category" class="pill open"></span>
+                <span id="detail-reg-pill" class="pill"></span>
+                <span id="detail-demo-pill" class="pill demo-tag" hidden>DEMO EVENT</span>
+              </div>
+              <h1 id="detail-title"></h1>
+              <p id="detail-goal" class="detail-goal"></p>
+            </div>
+            <div id="detail-actions" class="detail-actions"></div>
+          </div>
+          <dl class="detail-meta">
+            <div><dt>Date</dt><dd id="detail-day"></dd></div>
+            <div><dt>Time</dt><dd id="detail-time"></dd></div>
+            <div><dt>Venue</dt><dd id="detail-venue"></dd></div>
+            <div><dt>Registration deadline</dt><dd id="detail-deadline"></dd></div>
+            <div><dt>Seats available</dt><dd id="detail-seats"></dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section id="student-calendar-view" class="stack" hidden aria-labelledby="cal-heading">
+        <div class="section-head">
+          <h2 id="cal-heading">Student Event Calendar</h2>
+          <span>Synced live with published events &amp; your registrations</span>
+        </div>
+        <div class="panel">
+          <div class="calendar-controls">
+            <div class="calendar-nav-group">
+              <button type="button" id="cal-prev" class="quiet">← Prev</button>
+              <button type="button" id="cal-today" class="quiet">Today</button>
+              <button type="button" id="cal-next" class="quiet">Next →</button>
+              <span id="cal-title" class="calendar-title"></span>
+            </div>
+            <div class="calendar-nav-group">
+              <select id="cal-filter" aria-label="Calendar event filter" style="width:auto;">
+                <option value="all">All Events</option>
+                <option value="registered">Registered Events</option>
+                <option value="upcoming">Upcoming</option>
+                <option value="completed">Completed</option>
+              </select>
+              <button type="button" id="cal-mode-month" aria-pressed="true" class="quiet">Month</button>
+              <button type="button" id="cal-mode-week" aria-pressed="false" class="quiet">Week</button>
+            </div>
+          </div>
+          <div class="calendar-layout" style="padding:1rem;">
+            <div class="panel" style="border-color:var(--rule);">
+              <div id="cal-month-grid" class="calendar-grid"></div>
+              <div id="cal-week-grid" class="cal-week-grid" hidden></div>
+              <div class="cal-legend">
+                <span><i class="legend-dot reg" aria-hidden="true"></i>Registered Event</span>
+                <span><i class="legend-dot avail" aria-hidden="true"></i>Non-Registered Event</span>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-top">
+                <h2 id="cal-selected-date-title">Selected date</h2>
+              </div>
+              <ul id="cal-day-events" class="records"></ul>
+              <p id="cal-day-empty" class="empty" hidden></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="my-registrations-view" class="panel" hidden aria-labelledby="my-reg-heading">
+        <div class="panel-top">
+          <h2 id="my-reg-heading">My event registrations</h2>
+          <button id="browse-more-events" type="button" class="quiet">Explore events</button>
+        </div>
+        <ul id="my-registrations-list" class="records"></ul>
+        <p id="my-reg-empty" class="empty" hidden></p>
+      </section>
+
+      <section id="student-volunteer-view" class="stack" hidden aria-labelledby="sv-heading">
+        <div class="panel">
+          <div class="panel-top">
+            <h2 id="sv-heading">Volunteer for registered events</h2>
+            <span class="reg-summary">Event registration required before applying</span>
+          </div>
+          <ul id="sv-eligible-list" class="records"></ul>
+          <p id="sv-eligible-empty" class="empty" hidden></p>
+        </div>
+        <div class="panel">
+          <div class="panel-top"><h2>My volunteer applications</h2></div>
+          <ul id="sv-applications-list" class="records"></ul>
+          <p id="sv-apps-empty" class="empty" hidden></p>
+        </div>
+        <div class="panel">
+          <div class="panel-top"><h2>My approved roles &amp; shifts</h2></div>
+          <ul id="sv-assignments-list" class="records"></ul>
+          <p id="sv-assign-empty" class="empty" hidden></p>
+        </div>
+        <div class="panel">
+          <div class="panel-top"><h2>My volunteer tasks</h2></div>
+          <ul id="sv-tasks-list" class="records"></ul>
+          <p id="sv-tasks-empty" class="empty" hidden></p>
+        </div>
+        <div class="panel">
+          <div class="panel-top">
+            <h2>My reported issues</h2>
+            <button id="sv-report-issue" type="button" class="primary">Report issue</button>
+          </div>
+          <ul id="sv-issues-list" class="records"></ul>
+          <p id="sv-issues-empty" class="empty" hidden></p>
+        </div>
+      </section>
+
+      <section id="student-notifications-view" class="stack" hidden aria-labelledby="notif-heading">
+        <div class="panel">
+          <div class="panel-top">
+            <h2 id="notif-heading">Activity &amp; Status Notifications</h2>
+            <span class="reg-summary">Generated live from your tasks, applications &amp; issues</span>
+          </div>
+          <ul id="notif-list" class="records"></ul>
+          <p id="notif-empty" class="empty" hidden></p>
+        </div>
+        <div class="panel">
+          <div class="panel-top">
+            <h2>Delivery Preferences</h2>
+            <span class="pill soon-tag">Sample Controls</span>
+          </div>
+          <div class="kv-grid">
+            <p class="reg-summary">Email digests and push reminders shown below illustrate configurable notification channels.</p>
+            <label><input type="checkbox" disabled checked> In-app status alerts (Active)</label>
+            <label><input type="checkbox" disabled> Email deadline reminders (Not enabled)</label>
+          </div>
+        </div>
+      </section>
+
+      <section id="student-profile-view" class="stack" hidden aria-labelledby="profile-heading">
+        <div class="panel">
+          <div class="panel-top">
+            <h2 id="profile-heading">Student Profile</h2>
+            <span class="pill approved">Verified Session</span>
+          </div>
+          <dl id="profile-details" class="kv-grid"></dl>
+        </div>
+        <div class="panel">
+          <div class="panel-top">
+            <h2>Account Settings</h2>
+            <span class="pill soon-tag">Read-Only</span>
+          </div>
+          <div class="kv-grid">
+            <p class="reg-summary">Profile details reflect your active campus record. Self-service edits are managed by administration.</p>
+            <button type="button" disabled>Edit Profile Details (Disabled)</button>
+            <button type="button" disabled>Change Password (Disabled)</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-grid">
+        <div>
+          <img src="/assets/acropolis-logo-white.png" alt="Acropolis Institute of Technology &amp; Research" class="inst-logo-white">
+          <p style="margin-top:.75rem;">Club Desk — Centralized College Event &amp; Volunteer Operations Platform for Acropolis Institute of Technology &amp; Research, Indore.</p>
+        </div>
+        <div>
+          <h3>Platform Navigation</h3>
+          <div class="footer-links">
+            <a href="#discovery-anchor" id="footer-explore-link">Explore Campus Events</a>
+            <a href="https://www.aitr.ac.in/" target="_blank" rel="noopener noreferrer">Official Website (aitr.ac.in)</a>
+          </div>
+        </div>
+        <div>
+          <h3>Institutional &amp; Demo Notice</h3>
+          <p>Official Acropolis brand assets are sourced from aitr.ac.in. Listings marked <strong>DEMO</strong> are demonstration events for platform evaluation.</p>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>Acropolis Institute of Technology &amp; Research · Club Desk</span>
+        <span>Swiss Modernist Grid · Zero-Dependency Node + SQLite</span>
+      </div>
+    </footer>
+  </div>
+
+  <section id="login" class="login-layout" hidden>
+    <div class="login-cover">
+      <img src="/assets/acropolis-logo-white.png" alt="Acropolis Institute of Technology &amp; Research" class="inst-logo-white">
+      <div>
+        <p class="eyebrow">Acropolis Institute of Technology &amp; Research</p>
+        <h1>Campus events &amp; volunteer ops.</h1>
+        <p>Discover upcoming workshops, hackathons, and societies, register as a student, and manage event-day execution.</p>
+      </div>
+      <p class="cover-foot">AITR · Club Desk Portal</p>
+    </div>
+    <div class="login-panel">
+      <div class="login-inner">
+        <button id="back-to-portal" type="button" class="quiet back-link">← Back to public events</button>
+        <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+          <button type="button" id="tab-signin" aria-pressed="true">Sign in</button>
+          <button type="button" id="tab-signup" aria-pressed="false">Student Sign Up</button>
+        </div>
+        <div id="signin-pane">
+          <h2>Sign in to Club Desk</h2>
+          <p>Use your student, organizer, or admin account to continue.</p>
+          <form id="login-form">
+            <label>Email<input name="email" type="email" autocomplete="username" required></label>
+            <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+            <p id="login-error" class="error" role="alert"></p>
+            <button class="primary" type="submit">Sign in</button>
+          </form>
+          <div id="demo-accounts"><h3>Demo accounts</h3>
+            <button type="button" data-account="riya">Secretary</button>
+            <button type="button" data-account="ananya">Event lead</button>
+            <button type="button" data-account="aditi">Team member</button>
+          </div>
+        </div>
+        <div id="signup-pane" hidden>
+          <h2>Create student account</h2>
+          <p>Register with your student details to sign up for campus events and volunteering.</p>
+          <form id="register-form">
+            <label>Full name<input name="name" type="text" maxlength="80" autocomplete="name" required></label>
+            <label>Email<input name="email" type="email" maxlength="160" autocomplete="email" required></label>
+            <label>Password (min. 8 characters)<input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+            <div class="two-col">
+              <label>Department (optional)<input name="department" type="text" maxlength="80" placeholder="e.g. CSE"></label>
+              <label>Year (optional)<input name="year_label" type="text" maxlength="40" placeholder="e.g. 3rd Year"></label>
+            </div>
+            <label>Skills (optional)<input name="skills" type="text" maxlength="280" placeholder="e.g. Web dev, Anchoring, Design"></label>
+            <p id="register-error" class="error" role="alert"></p>
+            <button class="primary" type="submit">Create student account</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="workspace" class="workspace" hidden>
+    <aside class="sidebar">
+      <img src="/assets/acropolis-logo-white.png" alt="Acropolis Institute of Technology &amp; Research" class="inst-logo-white" style="height:28px;">
+      <div class="org">Organizer Workspace</div>
+      <button id="open-public-portal" type="button" class="sidebar-portal-btn">← Public event portal</button>
+      <button id="open-admin-dashboard" type="button" class="sidebar-portal-btn" hidden>Admin Console</button>
+      <div class="event-nav">
+        <div class="side-heading"><h2>My &amp; Club Events</h2><button id="new-event" type="button" aria-label="New event" title="New event" hidden>+</button></div>
+        <nav id="event-list" aria-label="Events"></nav>
+      </div>
+      <details id="ws-upcoming-details" class="sidebar-details">
+        <summary><span>Campus Tools</span><span class="summary-chevron" aria-hidden="true">▾</span></summary>
+        <div id="ws-upcoming-list" class="sidebar-preview-groups"></div>
+      </details>
+      <div class="account">
+        <span class="avatar" id="avatar" aria-hidden="true"></span>
+        <div><strong id="account-name"></strong><small id="account-role"></small></div>
+        <button id="sign-out" type="button">Sign out</button>
+      </div>
+    </aside>
+    <main class="main">
+      <div class="overline"><span>Organizer Workspace / Events</span><span id="event-date"></span></div>
+      <p id="notice" class="notice" role="status"></p>
+      <section id="event-board" hidden aria-labelledby="event-title">
+        <header class="event-header">
+          <div>
+            <div class="detail-pills">
+              <p id="event-status" class="pill"></p>
+              <span id="event-visibility" class="pill"></span>
+            </div>
+            <h1 id="event-title"></h1>
+            <p id="goal"></p>
+            <p id="event-meta-line" class="event-meta-line"></p>
+          </div>
+          <div class="event-actions">
+            <button id="edit-event" type="button" hidden>Edit event</button>
+            <button id="ask-ai" type="button" aria-haspopup="dialog">Ask AI</button>
+            <button id="new-task" class="primary" type="button" hidden>+ Add task</button>
+          </div>
+        </header>
+        <div class="metrics">
+          <article class="metric"><h2>Readiness</h2><strong id="progress"></strong><progress id="progress-bar" max="100"></progress></article>
+          <article class="metric"><h2>Approved</h2><strong id="approved"></strong><span>Tasks signed off</span></article>
+          <article class="metric"><h2>Awaiting review</h2><strong id="review"></strong><span>Submissions to check</span></article>
+          <article class="metric"><h2>Blocked</h2><strong id="blocked"></strong><span>Tasks that need attention</span></article>
+        </div>
+        <nav class="views" id="views" aria-label="Event views">
+          <button type="button" data-view="board" aria-pressed="true">Task board</button>
+          <button type="button" data-view="registrations" aria-pressed="false" hidden>Registrations</button>
+          <button type="button" data-view="volunteers" aria-pressed="false" hidden>Volunteers &amp; Shifts</button>
+          <button type="button" data-view="attendance" aria-pressed="false" hidden>Attendance</button>
+          <button type="button" data-view="issues" aria-pressed="false" hidden>Issues</button>
+          <button type="button" data-view="analytics" aria-pressed="false" hidden>Analytics</button>
+          <button type="button" data-view="team" aria-pressed="false">Team</button>
+          <button type="button" data-view="history" aria-pressed="false">Activity</button>
+        </nav>
+        <section id="board" class="panel" aria-labelledby="board-heading">
+          <div class="panel-top"><h2 id="board-heading">Planning Tasks</h2>
+            <div class="filters">
+              <input id="task-search" type="search" placeholder="Search tasks" aria-label="Search tasks">
+              <select id="task-filter" aria-label="Filter tasks">
+                <option value="">All statuses</option><option value="mine">My tasks</option><option value="open">Open</option>
+                <option value="blocked">Blocked</option><option value="submitted">Awaiting review</option><option value="approved">Approved</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-scroll"><table>
+            <thead><tr><th scope="col">Task</th><th scope="col">Owner</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Details</span></th></tr></thead>
+            <tbody id="tasks"></tbody>
+          </table></div>
+          <p id="empty" class="empty" hidden></p>
+        </section>
+        <section id="registrations" class="panel" hidden aria-labelledby="registrations-heading">
+          <div class="panel-top">
+            <h2 id="registrations-heading">Event registrations</h2>
+            <p id="reg-summary" class="reg-summary"></p>
+          </div>
+          <div class="table-scroll"><table>
+            <thead><tr><th scope="col">Student</th><th scope="col">Department</th><th scope="col">Year</th><th scope="col">Registered</th><th scope="col">Status</th></tr></thead>
+            <tbody id="registration-rows"></tbody>
+          </table></div>
+          <p id="reg-empty" class="empty" hidden></p>
+        </section>
+        <section id="volunteers" class="stack" hidden aria-labelledby="volunteers-heading">
+          <div id="ops-metrics" class="metrics ops-metrics"></div>
+          <div class="panel">
+            <div class="panel-top">
+              <h2 id="volunteers-heading">Volunteer roles &amp; requirement</h2>
+              <button id="edit-vol-settings" type="button" class="quiet">Configure roles &amp; target</button>
+            </div>
+            <div id="ops-roles-summary" class="ops-roles"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-top">
+              <h2>Volunteer applications</h2>
+              <select id="vol-app-filter" aria-label="Filter volunteer applications">
+                <option value="">All statuses</option>
+                <option value="pending">Pending</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+                <option value="withdrawn">Withdrawn</option>
+              </select>
+            </div>
+            <ul id="vol-applications-list" class="records"></ul>
+            <p id="vol-apps-empty" class="empty" hidden></p>
+          </div>
+          <div class="panel">
+            <div class="panel-top">
+              <h2>Approved volunteers &amp; shifts</h2>
+              <button id="manual-add-vol" type="button" class="primary">+ Add volunteer manually</button>
+            </div>
+            <div class="table-scroll"><table>
+              <thead><tr><th scope="col">Volunteer</th><th scope="col">Assigned role</th><th scope="col">Shift</th><th scope="col">Source</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody id="volunteers-table-body"></tbody>
+            </table></div>
+            <p id="volunteers-empty" class="empty" hidden></p>
+          </div>
+          <div class="panel">
+            <div class="panel-top">
+              <h2>Volunteer tasks</h2>
+              <button id="new-vol-task" type="button">+ Assign volunteer task</button>
+            </div>
+            <div class="table-scroll"><table>
+              <thead><tr><th scope="col">Task</th><th scope="col">Volunteer</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody id="vol-tasks-table-body"></tbody>
+            </table></div>
+            <p id="vol-tasks-empty" class="empty" hidden></p>
+          </div>
+        </section>
+        <section id="attendance" class="stack" hidden aria-labelledby="attendance-heading">
+          <div class="panel">
+            <div class="panel-top">
+              <h2 id="attendance-heading">Event-Day Check-In &amp; Attendance</h2>
+              <span class="pill soon-tag">Live Roster</span>
+            </div>
+            <p class="empty">Registration and volunteer rosters below are live from the campus database. Dedicated QR gate scanning is available under Campus Tools.</p>
+            <div class="table-scroll"><table>
+              <thead><tr><th scope="col">Participant</th><th scope="col">Type</th><th scope="col">Department / Role</th><th scope="col">Check-in Status</th></tr></thead>
+              <tbody id="attendance-rows"></tbody>
+            </table></div>
+          </div>
+        </section>
+        <section id="issues" class="panel" hidden aria-labelledby="issues-heading">
+          <div class="panel-top">
+            <h2 id="issues-heading">Volunteer &amp; event issues</h2>
+            <p id="issues-summary" class="reg-summary"></p>
+          </div>
+          <ul id="issues-list" class="records"></ul>
+          <p id="issues-empty" class="empty" hidden></p>
+        </section>
+        <section id="analytics" class="stack" hidden aria-labelledby="analytics-heading">
+          <div class="panel">
+            <div class="panel-top">
+              <h2 id="analytics-heading">Event Performance &amp; Operations Analytics</h2>
+              <button type="button" class="quiet" disabled>Export CSV (Not Enabled)</button>
+            </div>
+            <div id="event-analytics-bars" class="bar-list"></div>
+          </div>
+        </section>
+        <section id="team" class="panel" hidden aria-labelledby="team-heading">
+          <div class="panel-top"><h2 id="team-heading">Club team</h2></div><ul id="people" class="records"></ul>
+        </section>
+        <section id="history" class="panel" hidden aria-labelledby="history-heading">
+          <div class="panel-top"><h2 id="history-heading">Event activity</h2></div><ol id="activity" class="records"></ol>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <div id="admin" class="workspace" hidden>
+    <aside class="sidebar">
+      <img src="/assets/acropolis-logo-white.png" alt="Acropolis Institute of Technology &amp; Research" class="inst-logo-white" style="height:28px;">
+      <div class="org">Acropolis · Admin Console</div>
+      <button id="admin-to-portal" type="button" class="sidebar-portal-btn">← Public event portal</button>
+      <button id="admin-to-workspace" type="button" class="sidebar-portal-btn">Event Workspace</button>
+      <div class="event-nav">
+        <div class="side-heading"><h2>Administration</h2></div>
+        <nav id="admin-nav" aria-label="Admin sections">
+          <button type="button" data-admin-view="admin-overview" aria-pressed="true">Overview</button>
+          <button type="button" data-admin-view="admin-users" aria-pressed="false">User management</button>
+          <button type="button" data-admin-view="admin-organizers" aria-pressed="false">Organizer permissions</button>
+          <button type="button" data-admin-view="admin-events" aria-pressed="false">Event oversight</button>
+          <button type="button" data-admin-view="admin-analytics" aria-pressed="false">Platform analytics</button>
+        </nav>
+      </div>
+      <details id="admin-upcoming-details" class="sidebar-details">
+        <summary><span>Campus Tools</span><span class="summary-chevron" aria-hidden="true">▾</span></summary>
+        <div id="admin-upcoming-list" class="sidebar-preview-groups"></div>
+      </details>
+      <div class="account">
+        <span class="avatar" id="admin-avatar" aria-hidden="true"></span>
+        <div><strong id="admin-account-name"></strong><small id="admin-account-role"></small></div>
+        <button id="admin-sign-out" type="button">Sign out</button>
+      </div>
+    </aside>
+    <main class="main">
+      <div class="overline"><span>Administration / Platform Control</span><span id="admin-header-meta">Acropolis Institute of Technology &amp; Research</span></div>
+      <p id="admin-notice" class="notice" role="status"></p>
+      <section id="admin-overview" class="stack" aria-labelledby="admin-overview-heading">
+        <header class="event-header">
+          <div>
+            <p class="pill approved">Administrator</p>
+            <h1 id="admin-overview-heading">Platform overview</h1>
+            <p id="admin-overview-sub">Live accounts, events, registrations, and volunteer operations across campus.</p>
+          </div>
+        </header>
+        <div id="admin-metrics" class="metrics ops-metrics"></div>
+        <div class="panel">
+          <div class="panel-top"><h2>Recent event activity</h2></div>
+          <ol id="admin-recent-activity" class="records"></ol>
+          <p id="admin-activity-empty" class="empty" hidden></p>
+        </div>
+      </section>
+      <section id="admin-users" class="panel" hidden aria-labelledby="admin-users-heading">
+        <div class="panel-top">
+          <h2 id="admin-users-heading">User account management</h2>
+          <div class="filters">
+            <input id="admin-user-search" type="search" placeholder="Search name or email" aria-label="Search users">
+            <select id="admin-user-role" aria-label="Filter by system role">
+              <option value="">All roles</option>
+              <option value="student">Student</option>
+              <option value="organizer">Organizer</option>
+              <option value="admin">Admin</option>
+            </select>
+            <select id="admin-user-status" aria-label="Filter by active status">
+              <option value="">All statuses</option>
+              <option value="1">Active</option>
+              <option value="0">Inactive</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-scroll"><table>
+          <thead><tr><th scope="col">User</th><th scope="col">Email</th><th scope="col">System role</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+          <tbody id="admin-users-body"></tbody>
+        </table></div>
+        <p id="admin-users-empty" class="empty" hidden></p>
+      </section>
+      <section id="admin-organizers" class="stack" hidden aria-labelledby="admin-organizers-heading">
+        <div class="panel admin-form-panel">
+          <div class="panel-top"><h2 id="admin-organizers-heading">Grant event organizer access</h2></div>
+          <form id="admin-grant-org-form" class="admin-inline-form">
+            <label>Event<select id="grant-event-select" required></select></label>
+            <label>Organizer account<select id="grant-person-select" required></select></label>
+            <label>Role label<input id="grant-role-label" type="text" maxlength="60" value="Event Organizer" placeholder="e.g. Co-Organizer"></label>
+            <button type="submit" class="primary">Grant access</button>
+          </form>
+        </div>
+        <div class="panel">
+          <div class="panel-top">
+            <h2>Event-wise organizer assignments</h2>
+            <span class="reg-summary">Scoped per event · Requires global organizer role</span>
+          </div>
+          <ul id="admin-org-events" class="records"></ul>
+          <p id="admin-orgs-empty" class="empty" hidden></p>
+        </div>
+      </section>
+      <section id="admin-events" class="panel" hidden aria-labelledby="admin-events-heading">
+        <div class="panel-top">
+          <h2 id="admin-events-heading">Platform event oversight</h2>
+          <span class="reg-summary">All draft, published, and archived events</span>
+        </div>
+        <div class="table-scroll"><table>
+          <thead><tr><th scope="col">Event</th><th scope="col">Date &amp; Venue</th><th scope="col">Status</th><th scope="col">Organizers</th><th scope="col">Registrations</th><th scope="col">Volunteers</th><th scope="col"><span class="sr-only">Details</span></th></tr></thead>
+          <tbody id="admin-events-body"></tbody>
+        </table></div>
+        <p id="admin-events-empty" class="empty" hidden></p>
+      </section>
+      <section id="admin-analytics" class="stack" hidden aria-labelledby="admin-analytics-heading">
+        <div class="panel">
+          <div class="panel-top">
+            <h2 id="admin-analytics-heading">Platform Analytics</h2>
+            <button type="button" class="quiet" disabled>Download Audit CSV (Not Enabled)</button>
+          </div>
+          <div id="admin-analytics-bars" class="bar-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="preview-shell" class="workspace" hidden>
+    <aside class="sidebar">
+      <img src="/assets/acropolis-logo-white.png" alt="Acropolis Institute of Technology &amp; Research" class="inst-logo-white" style="height:28px;">
+      <div class="org">Club Desk · Campus Operations</div>
+      <button id="preview-back-btn" type="button" class="sidebar-portal-btn">← Back to dashboard</button>
+      <div id="preview-sidebar-nav" class="sidebar-preview-groups"></div>
+      <div class="account">
+        <span class="avatar" id="preview-avatar" aria-hidden="true"></span>
+        <div><strong id="preview-account-name"></strong><small id="preview-account-role"></small></div>
+        <button id="preview-sign-out" type="button">Sign out</button>
+      </div>
+    </aside>
+    <main class="main">
+      <div class="overline"><span id="preview-overline">Campus Tools</span><span id="preview-role-tag"></span></div>
+      <p id="preview-notice" class="notice" role="status"></p>
+      <div id="preview-stage" class="stack"></div>
+    </main>
+  </div>
+
+  <dialog id="assistant" aria-labelledby="assistant-title">
+    <form id="assistant-form">
+      <div class="dialog-top">
+        <h2 id="assistant-title">Planning assistant</h2>
+        <button id="close-assistant" type="button" aria-label="Close planning assistant">×</button>
+      </div>
+      <p id="assistant-context"></p>
+      <label>Your question<textarea id="assistant-question" rows="3" maxlength="600" required></textarea></label>
+      <p class="error" id="assistant-status" role="status"></p>
+      <div id="assistant-answer-box" class="assistant-answer" hidden>
+        <p id="assistant-badge" class="assistant-badge"></p>
+        <div id="assistant-answer" class="assistant-reply"></div>
+      </div>
+      <div class="dialog-actions"><button id="assistant-submit" type="submit" class="primary">Ask assistant</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="editor">
+    <form id="editor-form">
+      <div class="dialog-top"><h2 id="editor-title"></h2><button id="close-editor" type="button" aria-label="Close dialog">×</button></div>
+      <div id="editor-fields"></div>
+      <p id="editor-error" class="error" role="alert"></p>
+      <div class="dialog-actions" id="editor-actions"></div>
+    </form>
+  </dialog>
+</body>
+</html>

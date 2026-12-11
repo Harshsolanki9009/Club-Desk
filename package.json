@@ -1,0 +1,17 @@
+{
+  "name": "club-event-planner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "check": "node src/check.cjs",
+    "start": "node src/server.mjs",
+    "smoke:ai": "node scripts/gemini-smoke.mjs",
+    "create-admin": "node scripts/create-admin.mjs",
+    "seed:demo": "node scripts/seed-demo-events.mjs",
+    "cleanup:demo": "node scripts/cleanup-demo-events.mjs"
+  }
+}

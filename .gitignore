@@ -1,0 +1,34 @@
+data/*.sqlite*
+.env
+.env.*
+*.local
+
+# Dependencies
+node_modules/
+
+# Secrets
+.env
+.env.*
+*.local
+
+# Database and backups
+*.sqlite
+*.sqlite*
+*.db
+*.bak
+*.backup
+
+# Temporary files
+scratch/
+logs/
+*.log
+
+# Test artifacts
+coverage/
+test-results/
+playwright-report/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
