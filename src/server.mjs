@@ -15,7 +15,7 @@ import {
   updateVolunteerAssignment, updateVolunteerSettings, updateVolunteerTask, withdrawApplication
 } from './volunteers.mjs'
 import { actorFor, optionalActorFor, registerStudent, signIn, signOut } from './auth.mjs'
-import { askAssistant } from './ai.mjs'
+import { askAssistant, generateEventPlan } from './ai.mjs'
 import {
   getAdminEventDetail, getAdminOverview, grantEventOrganizer,
   listAdminEvents, listAdminOrganizers, listAdminUsers,
@@ -23,7 +23,12 @@ import {
 } from './admin.mjs'
 
 const publicDir = fileURLToPath(new URL('../public/', import.meta.url))
-const types = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'] }
+const types = {
+  '/': ['index.html', 'text/html'],
+  '/app.js': ['app.js', 'text/javascript'],
+  '/demo-engine.js': ['demo-engine.js', 'text/javascript'],
+  '/style.css': ['style.css', 'text/css']
+}
 const staticFiles = new Map(Object.entries(types).map(([path, [file, type]]) => [
   path, [readFileSync(new URL('../public/' + file, import.meta.url)), type]
 ]))
@@ -125,6 +130,9 @@ createServer(async (request, response) => {
     }
     if (method === 'POST' && pathname === '/api/ai/ask') {
       return send(response, 200, await askAssistant(actor, await readJson(request)))
+    }
+    if (method === 'POST' && pathname === '/api/ai/event-autopilot') {
+      return send(response, 200, await generateEventPlan(actor, await readJson(request)))
     }
     if (pathname.startsWith('/api/admin/')) {
       if (method === 'GET' && pathname === '/api/admin/overview') {

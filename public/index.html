@@ -231,7 +231,7 @@
               <span id="cal-title" class="calendar-title"></span>
             </div>
             <div class="calendar-nav-group">
-              <select id="cal-filter" aria-label="Calendar event filter" style="width:auto;">
+              <select id="cal-filter" aria-label="Calendar event filter">
                 <option value="all">All Events</option>
                 <option value="registered">Registered Events</option>
                 <option value="upcoming">Upcoming</option>
@@ -241,8 +241,8 @@
               <button type="button" id="cal-mode-week" aria-pressed="false" class="quiet">Week</button>
             </div>
           </div>
-          <div class="calendar-layout" style="padding:1rem;">
-            <div class="panel" style="border-color:var(--rule);">
+          <div class="calendar-layout">
+            <div class="panel calendar-grid-panel">
               <div id="cal-month-grid" class="calendar-grid"></div>
               <div id="cal-week-grid" class="cal-week-grid" hidden></div>
               <div class="cal-legend">
@@ -352,7 +352,7 @@
       <div class="footer-grid">
         <div>
           <img src="/assets/acropolis-logo-white.png" alt="Acropolis Institute of Technology &amp; Research" class="inst-logo-white">
-          <p style="margin-top:.75rem;">Club Desk — Centralized College Event &amp; Volunteer Operations Platform for Acropolis Institute of Technology &amp; Research, Indore.</p>
+          <p class="footer-brand-desc">Club Desk — Centralized College Event &amp; Volunteer Operations Platform for Acropolis Institute of Technology &amp; Research, Indore.</p>
         </div>
         <div>
           <h3>Platform Navigation</h3>
@@ -427,7 +427,7 @@
 
   <div id="workspace" class="workspace" hidden>
     <aside class="sidebar">
-      <img src="/assets/acropolis-logo-white.png" alt="Acropolis Institute of Technology &amp; Research" class="inst-logo-white" style="height:28px;">
+      <img src="/assets/acropolis-logo-white.png" alt="Acropolis Institute of Technology &amp; Research" class="inst-logo-white">
       <div class="org">Organizer Workspace</div>
       <button id="open-public-portal" type="button" class="sidebar-portal-btn">← Public event portal</button>
       <button id="open-admin-dashboard" type="button" class="sidebar-portal-btn" hidden>Admin Console</button>
@@ -596,7 +596,7 @@
 
   <div id="admin" class="workspace" hidden>
     <aside class="sidebar">
-      <img src="/assets/acropolis-logo-white.png" alt="Acropolis Institute of Technology &amp; Research" class="inst-logo-white" style="height:28px;">
+      <img src="/assets/acropolis-logo-white.png" alt="Acropolis Institute of Technology &amp; Research" class="inst-logo-white">
       <div class="org">Acropolis · Admin Console</div>
       <button id="admin-to-portal" type="button" class="sidebar-portal-btn">← Public event portal</button>
       <button id="admin-to-workspace" type="button" class="sidebar-portal-btn">Event Workspace</button>
@@ -706,7 +706,7 @@
 
   <div id="preview-shell" class="workspace" hidden>
     <aside class="sidebar">
-      <img src="/assets/acropolis-logo-white.png" alt="Acropolis Institute of Technology &amp; Research" class="inst-logo-white" style="height:28px;">
+      <img src="/assets/acropolis-logo-white.png" alt="Acropolis Institute of Technology &amp; Research" class="inst-logo-white">
       <div class="org">Club Desk · Campus Operations</div>
       <button id="preview-back-btn" type="button" class="sidebar-portal-btn">← Back to dashboard</button>
       <div id="preview-sidebar-nav" class="sidebar-preview-groups"></div>

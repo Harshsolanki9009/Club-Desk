@@ -1,3 +1,13 @@
+import {
+  analyzeBudget,
+  DEMO_VOLUNTEER_PROFILES,
+  generateBudgetAllocations,
+  generateLocalEventPlan,
+  matchVolunteers,
+  parseMeetingNotes,
+  predictEventRisks
+} from './demo-engine.js'
+
 const byId = id => document.getElementById(id)
 const editor = byId('editor')
 const fields = byId('editor-fields')
@@ -82,6 +92,33 @@ function button(text, handler, className) {
   item.type = 'button'
   item.addEventListener('click', handler)
   return item
+}
+
+const prefersReducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+
+function restartAnimation(el, className = 'swiss-view-enter') {
+  if (!el || prefersReducedMotion()) return
+  el.classList.remove(className)
+  void el.offsetWidth
+  el.classList.add(className)
+}
+
+function animateCountUp(el, target, { prefix = '', suffix = '', duration = 360 } = {}) {
+  if (!el) return
+  const endVal = Math.round(Number(target) || 0)
+  if (prefersReducedMotion() || duration <= 0 || endVal === 0) {
+    el.textContent = `${prefix}${endVal.toLocaleString('en-IN')}${suffix}`
+    return
+  }
+  const start = performance.now()
+  const step = now => {
+    const t = Math.min(1, (now - start) / duration)
+    const eased = 1 - Math.pow(1 - t, 3)
+    const current = Math.round(endVal * eased)
+    el.textContent = `${prefix}${current.toLocaleString('en-IN')}${suffix}`
+    if (t < 1) requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
 }
 
 function coverForEvent(event) {
@@ -188,7 +225,10 @@ function showPortalSection(section) {
     profile: 'student-profile-view'
   }
   for (const [key, id] of Object.entries(map)) {
-    byId(id).hidden = section !== key
+    const el = byId(id)
+    const show = section === key
+    el.hidden = !show
+    if (show) restartAnimation(el)
   }
   byId('nav-student-dashboard').setAttribute('aria-pressed', String(section === 'dashboard'))
   byId('nav-public-events').setAttribute('aria-pressed', String(section === 'list' || section === 'detail'))
@@ -992,7 +1032,9 @@ function showView(next) {
   for (const tab of byId('views').querySelectorAll('button')) {
     const active = tab.dataset.view === view
     tab.setAttribute('aria-pressed', String(active))
-    byId(tab.dataset.view).hidden = !active
+    const panel = byId(tab.dataset.view)
+    panel.hidden = !active
+    if (active) restartAnimation(panel)
   }
   const canEditThisEvent = canManage() && snapshot?.event?.can_manage_event !== false
   if (view === 'registrations' && canEditThisEvent && eventId) loadEventRegistrations(eventId).catch(report)
@@ -1591,7 +1633,9 @@ async function showAdminSection(section) {
   for (const btn of byId('admin-nav').querySelectorAll('button')) {
     const active = btn.dataset.adminView === adminView
     btn.setAttribute('aria-pressed', String(active))
-    byId(btn.dataset.adminView).hidden = !active
+    const panel = byId(btn.dataset.adminView)
+    panel.hidden = !active
+    if (active) restartAnimation(panel)
   }
   byId('admin-notice').textContent = ''
   if (adminView === 'admin-overview') await loadAdminOverview()
@@ -1917,7 +1961,8 @@ byId('register-form').addEventListener('submit', async event => {
   finally { submit.disabled = false }
 })
 byId('demo-accounts').addEventListener('click', event => {
-  const id = event.target.dataset.account
+  const btn = event.target.closest('button[data-account]')
+  const id = btn?.dataset.account
   if (!id) return
   const form = byId('login-form')
   form.elements.email.value = id + '@club.test'
@@ -2207,7 +2252,7 @@ function makeSampleQrSvg() {
   return svg
 }
 
-function makeReadinessGauge(pct) {
+function makeReadinessGauge(pct, options = {}) {
   const ns = 'http://www.w3.org/2000/svg'
   const svg = document.createElementNS(ns, 'svg')
   svg.setAttribute('viewBox', '0 0 120 120')
@@ -2227,10 +2272,20 @@ function makeReadinessGauge(pct) {
   arc.setAttribute('cy', '60')
   arc.setAttribute('r', '46')
   arc.setAttribute('fill', 'none')
-  arc.setAttribute('stroke', '#1d4ed8')
+  arc.setAttribute('stroke', options.highRisk ? '#d9480f' : '#1d4ed8')
   arc.setAttribute('stroke-width', '10')
-  arc.setAttribute('stroke-dasharray', `${(circ * pct) / 100} ${circ}`)
+  arc.setAttribute('stroke-linecap', 'butt')
   arc.setAttribute('transform', 'rotate(-90 60 60)')
+  const targetDash = (circ * Math.max(0, Math.min(100, pct))) / 100
+  if (prefersReducedMotion()) {
+    arc.setAttribute('stroke-dasharray', `${targetDash} ${circ}`)
+  } else {
+    arc.setAttribute('stroke-dasharray', `0 ${circ}`)
+    arc.style.transition = 'stroke-dasharray 520ms cubic-bezier(0.22, 1, 0.36, 1)'
+    requestAnimationFrame(() => {
+      arc.setAttribute('stroke-dasharray', `${targetDash} ${circ}`)
+    })
+  }
   const txt = document.createElementNS(ns, 'text')
   txt.setAttribute('x', '60')
   txt.setAttribute('y', '66')
@@ -2238,7 +2293,7 @@ function makeReadinessGauge(pct) {
   txt.setAttribute('font-size', '22')
   txt.setAttribute('font-weight', '800')
   txt.setAttribute('fill', '#111214')
-  txt.textContent = `${pct}%`
+  animateCountUp(txt, pct, { suffix: '%', duration: 420 })
   svg.append(track, arc, txt)
   return svg
 }
@@ -2359,7 +2414,14 @@ function renderAdminToolsOverview(stage) {
     const cat = PREVIEW_CATEGORIES.find(c => c.id === mod.cat)
     const card = node('article', undefined, 'metric-card')
     const top = node('div', undefined, 'card-head')
-    top.append(node('span', cat?.label || mod.cat, 'pill open'), node('span', 'Sample Data', 'pill sample-tag'))
+    const isAutopilot = mod.id === 'ai-autopilot'
+    const isDemoEngine = ['ai-matching', 'ai-meeting', 'ai-risk', 'budget-intel'].includes(mod.id)
+    const badgeLabel = isAutopilot ? 'Live / Demo AI' : (isDemoEngine ? 'Demo Mode AI' : 'Sample Data')
+    const badgeClass = isAutopilot ? 'pill submitted' : (isDemoEngine ? 'pill demo-tag' : 'pill sample-tag')
+    top.append(
+      node('span', cat?.label || mod.cat, 'pill open'),
+      node('span', badgeLabel, badgeClass)
+    )
     const foot = node('div', undefined, 'card-foot')
     foot.append(
       node('small', 'Access: ' + mod.roles.join(', ')),
@@ -2371,357 +2433,1220 @@ function renderAdminToolsOverview(stage) {
   stage.append(grid)
 }
 
-// A. AI Event Autopilot — Two-Pane Planning Workspace
-const SAMPLE_AUTOPILOT_DEPTS = [
-  { name: 'Technical Team', leads: '2 Leads · 8 Volunteers', scope: 'Wi-Fi load testing, judging portal setup, power backup & mentor desk.' },
-  { name: 'Design Team', leads: '1 Lead · 4 Volunteers', scope: 'Stage backdrop, directional wayfinding, participant badges & slide decks.' },
-  { name: 'Marketing Team', leads: '2 Leads · 5 Volunteers', scope: 'Inter-college outreach, department notices & schedule announcements.' },
-  { name: 'Sponsorship Team', leads: '1 Lead · 3 Volunteers', scope: 'Partner deliverable checklist, booth branding & sponsor demo slots.' },
-  { name: 'Hospitality Team', leads: '2 Leads · 6 Volunteers', scope: 'Guest faculty welcome, overnight hydration/meals & rest zones.' },
-  { name: 'Operations Team', leads: '2 Leads · 7 Volunteers', scope: 'Registration gate flow, ID verification, hardware kits & AV sync.' }
+// A. AI Event Autopilot — Live Gemini Two-Pane Planning Workspace
+const AUTOPILOT_EVENT_TYPES = [
+  '24-Hour Hackathon',
+  'Hands-on Technical Workshop',
+  'Technical Symposium',
+  'Seminar / Guest Lecture',
+  'Inter-College Coding Competition',
+  'Entrepreneurship & Pitch Event',
+  'Cultural Club Showcase',
+  'Campus Sports Tournament'
 ]
 
-const SAMPLE_AUTOPILOT_TASKS = [
-  { task: 'Confirm Main Auditorium & 3 seminar labs reservation', dept: 'Operations Team', deadline: '18 Days Before Event', priority: 'High' },
-  { task: 'Finalize hackathon problem statements with AITR faculty panel', dept: 'Technical Team', deadline: '14 Days Before Event', priority: 'High' },
-  { task: 'Publish registration banner across department notice boards', dept: 'Marketing Team', deadline: '12 Days Before Event', priority: 'Medium' },
-  { task: 'Lock catering schedule for 24-hour sprint checkpoints', dept: 'Hospitality Team', deadline: '7 Days Before Event', priority: 'Medium' },
-  { task: 'Prepare participant lanyards & table numbers', dept: 'Design Team', deadline: '4 Days Before Event', priority: 'Low' },
-  { task: 'Dry-run projector, mic & live scoreboard sync', dept: 'Technical Team', deadline: '1 Day Before Event', priority: 'High' }
-]
-
-const SAMPLE_AUTOPILOT_TIMELINE = [
-  { time: 'Day 1 · 08:30', detail: 'Gate check-in & kit distribution (Operations + Hospitality)' },
-  { time: 'Day 1 · 10:00', detail: 'Inauguration keynote & problem statement release (Technical)' },
-  { time: 'Day 1 · 14:30', detail: 'Mentor Round 1 architecture checkpoint across 6 tracks' },
-  { time: 'Day 1 · 21:00', detail: 'Midnight prototype freeze rehearsal & refreshment service' },
-  { time: 'Day 2 · 09:00', detail: 'Final repository submission cutoff & jury evaluation pitches' },
-  { time: 'Day 2 · 15:30', detail: 'Closing showcase & felicitation ceremony' }
-]
+function autopilotBadgePanel(title, subtitle, badgeText, badgeCls = 'pill open') {
+  const panel = node('section', undefined, 'panel')
+  const top = node('div', undefined, 'panel-top')
+  const head = node('div')
+  head.append(node('h2', title))
+  if (subtitle) head.append(node('p', subtitle, 'reg-summary'))
+  top.append(head)
+  if (badgeText) top.append(node('span', badgeText, badgeCls))
+  panel.append(top)
+  return panel
+}
 
 function renderAutopilotModule(stage) {
   stage.append(modulePageHeader(
     'AI Event Autopilot',
-    'Draft structured event blueprints, team splits, milestone schedules, and planning recommendations.'
+    'Generate an end-to-end event blueprint across timeline, tasks, volunteers, equipment, budget, and risks. Uses live Gemini when configured, or Demo Mode offline.',
+    { sample: false, rightNode: node('span', 'Live Gemini / Demo Mode', 'pill submitted') }
   ))
 
   const workspace = node('div', undefined, 'autopilot-workspace')
-  const configPanel = previewCardPanel('Event Configuration', 'Adjust planning parameters below')
+  const configPanel = autopilotBadgePanel(
+    'Event Configuration',
+    'Enter event details to draft an execution plan',
+    'Organizer / Admin',
+    'pill open'
+  )
+
   const formBody = node('form', undefined, 'panel-body')
+  formBody.noValidate = true
 
-  const titleInput = node('input')
-  titleInput.value = 'AcroTech Hackathon 2027'
-  const typeSelect = node('select')
-  for (const opt of ['24-Hour Hackathon', 'Technical Symposium', 'Hands-on Workshop', 'Inter-College Tech Fest']) {
-    const o = node('option', opt)
+  const nameInput = node('input')
+  nameInput.type = 'text'
+  nameInput.name = 'event_name'
+  nameInput.maxLength = 120
+  nameInput.required = true
+  nameInput.placeholder = 'e.g. AcroTech Hackathon 2027'
+
+  const typeInput = node('input')
+  typeInput.type = 'text'
+  typeInput.name = 'event_type'
+  typeInput.maxLength = 80
+  typeInput.required = true
+  typeInput.placeholder = 'e.g. 24-Hour Hackathon'
+  typeInput.setAttribute('list', 'autopilot-type-options')
+
+  const typeDatalist = node('datalist')
+  typeDatalist.id = 'autopilot-type-options'
+  for (const opt of AUTOPILOT_EVENT_TYPES) {
+    const o = node('option')
     o.value = opt
-    typeSelect.append(o)
+    typeDatalist.append(o)
   }
-  const partInput = node('input')
-  partInput.type = 'number'
-  partInput.value = '300'
-  const durSelect = node('select')
-  for (const d of ['24 Hours (2 Days)', '1 Day (8 Hours)', '3-Day Summit']) {
-    const o = node('option', d)
-    o.value = d
-    durSelect.append(o)
-  }
-  const objArea = node('textarea')
-  objArea.rows = 4
-  objArea.value = 'Host a multi-disciplinary campus hackathon bringing engineering students together to build practical civic, campus, and AI prototypes.'
 
-  const wrapField = (lbl, el) => {
+  const dateInput = node('input')
+  dateInput.type = 'date'
+  dateInput.name = 'event_date'
+  dateInput.required = true
+
+  const attendeesInput = node('input')
+  attendeesInput.type = 'number'
+  attendeesInput.name = 'expected_attendees'
+  attendeesInput.min = '1'
+  attendeesInput.max = '50000'
+  attendeesInput.step = '1'
+  attendeesInput.required = true
+  attendeesInput.placeholder = 'e.g. 250'
+
+  const venueInput = node('input')
+  venueInput.type = 'text'
+  venueInput.name = 'venue'
+  venueInput.maxLength = 120
+  venueInput.required = true
+  venueInput.placeholder = 'e.g. Main Auditorium & CS Labs'
+
+  const budgetInput = node('input')
+  budgetInput.type = 'text'
+  budgetInput.name = 'available_budget'
+  budgetInput.maxLength = 60
+  budgetInput.required = true
+  budgetInput.placeholder = 'e.g. INR 45,000'
+
+  const objArea = node('textarea')
+  objArea.name = 'event_objectives'
+  objArea.rows = 4
+  objArea.minLength = 10
+  objArea.maxLength = 1200
+  objArea.required = true
+  objArea.placeholder = 'Describe target outcomes, participant experience, tracks, and institutional goals...'
+
+  const formError = node('p', '', 'error')
+  formError.setAttribute('role', 'alert')
+
+  const wrapField = (lbl, el, extra) => {
     const label = node('label', lbl)
     label.append(el)
+    if (extra) label.append(extra)
     return label
   }
 
-  const outputWrap = node('div', undefined, 'stack')
-  const renderBlueprint = (customTitle, customType, customParticipants, customDuration) => {
-    outputWrap.replaceChildren()
-    const summaryPanel = previewCardPanel(`Blueprint: ${customTitle}`, `${customType} · ${customParticipants} expected participants · ${customDuration}`, 'Sample Plan')
-    const sumBody = node('div', undefined, 'panel-body')
-    const statsRow = node('div', undefined, 'grid-3')
-    for (const [v, k] of [['6 Teams', 'Organizing Tracks'], ['35 Slots', 'Recommended Volunteers'], ['6 Milestones', 'Pre-Event Checkpoints']]) {
-      const kpi = node('div', undefined, 'kpi-card')
-      kpi.append(node('strong', v), node('span', k))
-      statsRow.append(kpi)
-    }
-    const deptsGrid = node('div', undefined, 'dept-grid-3')
-    for (const d of SAMPLE_AUTOPILOT_DEPTS) {
-      const card = node('div', undefined, 'metric-card')
-      card.append(node('strong', d.name), node('small', d.leads), node('p', d.scope, 'reg-summary'))
-      deptsGrid.append(card)
-    }
-    sumBody.append(statsRow, node('h3', 'Recommended Organizing Departments'), deptsGrid)
-    summaryPanel.append(sumBody)
+  const rowDateCap = node('div', undefined, 'two-col')
+  rowDateCap.append(
+    wrapField('Event Date', dateInput),
+    wrapField('Expected Attendees', attendeesInput)
+  )
 
-    const taskPanel = previewCardPanel('Task Breakdown & Suggested Deadlines', 'Milestone deliverables mapped to organizing teams', 'Sample Data')
-    const tblWrap = node('div', undefined, 'table-wrap')
-    const table = node('table', undefined, 'data-table')
-    const thead = node('thead')
-    const hr = node('tr')
-    for (const col of ['Task Deliverable', 'Department', 'Suggested Deadline', 'Priority']) hr.append(node('th', col))
-    thead.append(hr)
-    const tbody = node('tbody')
-    for (const rowItem of SAMPLE_AUTOPILOT_TASKS) {
-      const tr = node('tr')
-      const priCell = node('td')
-      priCell.append(node('span', rowItem.priority, 'pill ' + (rowItem.priority === 'High' ? 'blocked' : (rowItem.priority === 'Medium' ? 'submitted' : 'open'))))
-      tr.append(node('td', rowItem.task), node('td', rowItem.dept), node('td', rowItem.deadline), priCell)
-      tbody.append(tr)
-    }
-    table.append(thead, tbody)
-    tblWrap.append(table)
-    taskPanel.append(tblWrap)
+  const rowVenueBudget = node('div', undefined, 'two-col')
+  rowVenueBudget.append(
+    wrapField('Venue', venueInput),
+    wrapField('Available Budget', budgetInput)
+  )
 
-    const bottomSplit = node('div', undefined, 'grid-2')
-    const timePanel = previewCardPanel('Execution Timeline', 'Event-day runbook')
-    const tl = node('ul', undefined, 'timeline')
-    for (const item of SAMPLE_AUTOPILOT_TIMELINE) {
-      const li = node('li')
-      li.append(node('span', item.time, 'timeline-time'), node('span', item.detail))
-      tl.append(li)
-    }
-    timePanel.append(tl)
+  const submitBtn = node('button', 'Generate Event Plan', 'primary')
+  submitBtn.type = 'submit'
 
-    const recPanel = previewCardPanel('Planning Recommendations', 'Operational readiness guidance')
-    const recs = node('ul', undefined, 'checklist-notes')
-    for (const noteText of [
-      'Open volunteer applications 14 days ahead for Technical & Operations desks.',
-      'Pre-test backup LAN drops in Seminar Hall before team check-in begins.',
-      'Hold a 10% buffer on badge printing, seating, and refreshment allotments.',
-      'Confirm faculty jury slots 72 hours before inauguration.'
-    ]) recs.append(node('li', noteText))
-    const recBody = node('div', undefined, 'panel-body')
-    recBody.append(recs)
-    recPanel.append(recBody)
-    bottomSplit.append(timePanel, recPanel)
-    outputWrap.append(summaryPanel, taskPanel, bottomSplit)
+  const fillExampleBtn = button('Fill Example Brief', () => {
+    const future = new Date(Date.now() + 21 * 86400000).toISOString().slice(0, 10)
+    nameInput.value = 'AcroTech AI & Civic Hackathon'
+    typeInput.value = '24-Hour Hackathon'
+    dateInput.value = future
+    attendeesInput.value = '250'
+    venueInput.value = 'Main Auditorium & Block-B Seminar Labs'
+    budgetInput.value = 'INR 50,000'
+    objArea.value = 'Host an inter-department 24-hour engineering hackathon focused on campus sustainability and student developer tools with faculty mentorship and live project demos.'
+    formError.textContent = ''
+  }, 'quiet')
+
+  const formActions = node('div', undefined, 'autopilot-form-actions')
+  formActions.append(submitBtn, fillExampleBtn)
+
+  const makeFormGroup = (eyebrow, ...children) => {
+    const group = node('div', undefined, 'autopilot-form-group')
+    group.append(node('div', eyebrow, 'autopilot-group-title'), ...children)
+    return group
   }
 
-  const genBtn = button('Preview Sample Event Plan', () => {
-    const t = titleInput.value.trim() || 'AcroTech Hackathon 2027'
-    setPreviewNotice(`Sample blueprint refreshed for "${t}" using local sample data (no event was created in the database).`)
-    renderBlueprint(t, typeSelect.value, partInput.value || '300', durSelect.value)
-  }, 'primary')
-
   formBody.append(
-    wrapField('Event Title', titleInput),
-    wrapField('Event Format', typeSelect),
-    node('div', undefined, 'two-col'),
-    wrapField('Event Objective', objArea),
-    genBtn
-  )
-  formBody.children[2].append(
-    wrapField('Expected Participants', partInput),
-    wrapField('Duration', durSelect)
+    makeFormGroup(
+      '01 · Event Identity',
+      wrapField('Event Name', nameInput),
+      wrapField('Event Type', typeInput, typeDatalist)
+    ),
+    makeFormGroup(
+      '02 · Schedule, Scale & Budget',
+      rowDateCap,
+      rowVenueBudget
+    ),
+    makeFormGroup(
+      '03 · Event Objectives',
+      wrapField('Event Objectives', objArea)
+    ),
+    formError,
+    formActions
   )
   configPanel.append(formBody)
 
-  renderBlueprint('AcroTech Hackathon 2027', typeSelect.value, '300', durSelect.value)
+  const outputWrap = node('div', undefined, 'stack swiss-stagger')
+  let isBusy = false
+  let lastPayload = null
+  let variationCount = 0
+
+  const setBusy = busy => {
+    isBusy = busy
+    submitBtn.disabled = busy
+    fillExampleBtn.disabled = busy
+    submitBtn.textContent = busy ? 'Generating Event Plan...' : 'Generate Event Plan'
+    for (const btn of outputWrap.querySelectorAll('[data-autopilot-action]')) {
+      btn.disabled = busy
+    }
+  }
+
+  const renderEmptyState = () => {
+    outputWrap.replaceChildren()
+    const panel = autopilotBadgePanel(
+      'Event Blueprint Workspace',
+      'Provide event details and click Generate Event Plan',
+      'Live or Demo Mode',
+      'pill open'
+    )
+    const body = node('div', undefined, 'panel-body')
+    body.append(
+      node('p', 'Generates a structured 8-section plan covering overview and objectives, preparation timeline, task breakdown with deadlines, volunteer requirements, equipment checklist, estimated budget allocation, potential risks, and preventive recommendations.'),
+      node('p', 'When GEMINI_API_KEY is configured on the server, live Gemini AI runs. Otherwise, Club Desk automatically uses the offline Demo Mode engine.', 'reg-summary')
+    )
+    panel.append(body)
+    outputWrap.append(panel)
+  }
+
+  const startLoadingSequence = eventName => {
+    outputWrap.replaceChildren()
+    const panel = autopilotBadgePanel(
+      'Generating Event Plan',
+      `Drafting execution blueprint for "${eventName}"`,
+      'In Progress',
+      'pill submitted'
+    )
+    const body = node('div', undefined, 'panel-body autopilot-loading')
+    body.setAttribute('role', 'status')
+
+    const progressTrack = node('div', undefined, 'autopilot-progress-track')
+    const progressFill = node('div', undefined, 'autopilot-progress-fill')
+    progressTrack.append(progressFill)
+
+    const stageLabels = [
+      'Analysing Event',
+      'Building Timeline',
+      'Allocating Resources',
+      'Evaluating Risks'
+    ]
+    const stepList = node('ol', undefined, 'autopilot-steps')
+    const stepNodes = stageLabels.map(lbl => {
+      const li = node('li', undefined, 'autopilot-step')
+      li.append(node('span', undefined, 'autopilot-step-dot'), node('span', lbl))
+      stepList.append(li)
+      return li
+    })
+
+    const statusLine = node('strong', 'Analysing event parameters...')
+    body.append(
+      statusLine,
+      progressTrack,
+      stepList,
+      node('p', 'Preparing timeline milestones, suggested task deadlines, volunteer allocations, equipment checklist, budget breakdown, and risk mitigations.', 'reg-summary')
+    )
+    panel.append(body)
+    outputWrap.append(panel)
+
+    const pcts = [22, 48, 76, 94]
+    const messages = [
+      'Analysing event scope, attendance & venue...',
+      'Building preparation timeline & deadlines...',
+      'Allocating volunteers, equipment & budget...',
+      'Evaluating operational risks & mitigations...'
+    ]
+    let stepIdx = 0
+    const applyStep = idx => {
+      stepNodes.forEach((el, i) => {
+        el.classList.toggle('is-done', i < idx)
+        el.classList.toggle('is-active', i === idx)
+      })
+      progressFill.style.width = `${pcts[idx]}%`
+      statusLine.textContent = messages[idx]
+    }
+    applyStep(0)
+
+    if (prefersReducedMotion()) {
+      applyStep(3)
+      return {
+        waitMinChoreography: () => Promise.resolve(),
+        stop: () => {}
+      }
+    }
+
+    const timer = setInterval(() => {
+      if (stepIdx < 3) {
+        stepIdx += 1
+        applyStep(stepIdx)
+      }
+    }, 220)
+
+    const minDelay = new Promise(resolve => setTimeout(resolve, 820))
+    return {
+      waitMinChoreography: () => minDelay.then(() => {
+        stepNodes.forEach(el => { el.classList.remove('is-active'); el.classList.add('is-done') })
+        progressFill.style.width = '100%'
+      }),
+      stop: () => clearInterval(timer)
+    }
+  }
+
+  const renderErrorState = (message, payloadForFallback) => {
+    outputWrap.replaceChildren()
+    const panel = autopilotBadgePanel(
+      'AI Event Plan Request Issue',
+      'Server request could not complete',
+      'Error',
+      'pill blocked'
+    )
+    panel.classList.add('autopilot-error-panel')
+    const body = node('div', undefined, 'panel-body')
+    const errText = node('p', message, 'error')
+    errText.setAttribute('role', 'alert')
+    body.append(
+      errText,
+      node('p', 'Retry the server request or run the local Offline Demo Engine directly in your browser.', 'reg-summary')
+    )
+    const actionRow = node('div', undefined, 'autopilot-form-actions')
+    if (lastPayload) {
+      const retryBtn = button('Retry Request', () => {
+        executeGeneration(lastPayload, variationCount)
+      }, 'primary')
+      retryBtn.dataset.autopilotAction = 'retry'
+      actionRow.append(retryBtn)
+    }
+    if (payloadForFallback) {
+      const offlineBtn = button('Run Offline Demo Mode', () => {
+        const plan = generateLocalEventPlan(payloadForFallback, { variation: variationCount })
+        renderPlanResult({
+          mode: 'demo',
+          simulated: true,
+          advisory: true,
+          notice: 'Demo Mode (Simulated AI) — Generated locally in browser because the server endpoint was unreachable. Advisory only; not saved to database.',
+          fallback_reason: message,
+          model: 'Demo Mode · Browser Offline Engine',
+          generated_at: new Date().toISOString(),
+          input: payloadForFallback,
+          plan
+        })
+        setPreviewNotice(`Demo Mode (Simulated AI): Local event plan generated for "${payloadForFallback.event_name}".`)
+      }, 'quiet')
+      offlineBtn.dataset.autopilotAction = 'offline-demo'
+      actionRow.append(offlineBtn)
+    }
+    if (actionRow.children.length) body.append(actionRow)
+    panel.append(body)
+    outputWrap.append(panel)
+  }
+
+  const levelPillClass = level => {
+    if (level === 'High') return 'blocked'
+    if (level === 'Low') return 'open'
+    return 'submitted'
+  }
+
+  const renderPlanResult = data => {
+    outputWrap.replaceChildren()
+    const { input, plan, notice, model, generated_at: generatedAt, mode, simulated, fallback_reason: fallbackReason } = data
+    const isDemo = mode === 'demo' || Boolean(simulated)
+    const generatedTime = generatedAt ? new Date(generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
+
+    const banner = node('section', undefined, 'panel autopilot-advisory-banner')
+    const bannerTop = node('div', undefined, 'panel-top')
+    const bannerCopy = node('div', undefined, 'autopilot-banner-copy')
+    const pillRow = node('div', undefined, 'detail-pills')
+    pillRow.append(
+      node('span', isDemo ? 'Demo Mode · Simulated AI' : 'Live Gemini AI · Advisory Only', isDemo ? 'pill demo-tag' : 'pill submitted'),
+      node('span', 'Not Saved to Database', 'pill open'),
+      node('span', isDemo ? `Engine: ${model}` : `Model: ${model}`, 'pill soon-tag')
+    )
+    if (generatedTime) pillRow.append(node('span', `Generated ${generatedTime}`, 'pill soon-tag'))
+    bannerCopy.append(
+      pillRow,
+      node('h2', `Event Plan: ${input.event_name}`),
+      node('p', notice, 'reg-summary')
+    )
+    if (isDemo && fallbackReason) {
+      bannerCopy.append(node('small', `Live mode inactive: ${fallbackReason}`, 'reg-summary'))
+    }
+    const regenBtn = button('Regenerate Plan', () => {
+      const payload = validateFormInputs()
+      if (payload) {
+        variationCount += 1
+        executeGeneration(payload, variationCount)
+      }
+    }, 'btn-dark')
+    regenBtn.dataset.autopilotAction = 'regenerate'
+    bannerTop.append(bannerCopy, regenBtn)
+    banner.append(bannerTop)
+
+    // 1. Event Overview & Objectives
+    const overviewPanel = autopilotBadgePanel(
+      '1. Event Overview & Objectives',
+      `${input.event_type} · ${displayDay(input.event_date)} · ${input.venue}`,
+      'AI Draft',
+      'pill submitted'
+    )
+    const overviewBody = node('div', undefined, 'panel-body')
+    const kpiGrid = node('div', undefined, 'grid-3')
+    for (const [val, lbl, countTarget, countSuffix] of [
+      [displayDay(input.event_date), 'Target Date', null, ''],
+      [`${input.expected_attendees}`, 'Expected Attendees', input.expected_attendees, ''],
+      [input.available_budget, 'Available Budget', null, ''],
+      [input.venue, 'Venue', null, ''],
+      [`${plan.volunteer_requirements.total_recommended} Volunteers`, 'Recommended Crew', plan.volunteer_requirements.total_recommended, ' Volunteers'],
+      [`${plan.task_breakdown.length} Tasks`, 'Suggested Deliverables', plan.task_breakdown.length, ' Tasks']
+    ]) {
+      const kpi = node('div', undefined, 'kpi-card')
+      const strongEl = node('strong', val)
+      if (countTarget !== null) animateCountUp(strongEl, countTarget, { suffix: countSuffix })
+      kpi.append(strongEl, node('span', lbl))
+      kpiGrid.append(kpi)
+    }
+    const objList = node('ul', undefined, 'checklist-notes')
+    const objectives = plan.overview.refined_objectives.length
+      ? plan.overview.refined_objectives
+      : [input.event_objectives]
+    for (const obj of objectives) objList.append(node('li', obj))
+    overviewBody.append(
+      kpiGrid,
+      node('p', plan.overview.summary),
+      node('h3', 'Core Event Objectives'),
+      objList
+    )
+    overviewPanel.append(overviewBody)
+
+    // 2. Complete Preparation Timeline
+    const timelinePanel = autopilotBadgePanel(
+      '2. Complete Preparation Timeline',
+      'Phased readiness milestones leading up to event day',
+      `${plan.preparation_timeline.length} Phases`,
+      'pill open'
+    )
+    const tl = node('ul', undefined, 'timeline')
+    for (const item of plan.preparation_timeline) {
+      const li = node('li')
+      const detailWrap = node('div', undefined, 'autopilot-tl-detail')
+      detailWrap.append(node('strong', item.milestone || 'Milestone'))
+      if (item.details) detailWrap.append(node('p', item.details, 'reg-summary'))
+      li.append(node('span', item.phase, 'timeline-time'), detailWrap)
+      tl.append(li)
+    }
+    timelinePanel.append(tl)
+
+    // 3. Task Breakdown with Suggested Deadlines
+    const taskPanel = autopilotBadgePanel(
+      '3. Task Breakdown & Suggested Deadlines',
+      'Advisory deliverables — create confirmed tasks in Organizer Workspace',
+      `${plan.task_breakdown.length} Suggested Tasks`,
+      'pill open'
+    )
+    const taskWrap = node('div', undefined, 'table-wrap')
+    const taskTable = node('table', undefined, 'data-table')
+    const tHead = node('thead')
+    const tHeadRow = node('tr')
+    for (const col of ['Task Deliverable', 'Suggested Team', 'Suggested Deadline', 'Priority']) {
+      tHeadRow.append(node('th', col))
+    }
+    tHead.append(tHeadRow)
+    const tBody = node('tbody')
+    for (const row of plan.task_breakdown) {
+      const tr = node('tr')
+      const priCell = node('td')
+      priCell.append(node('span', row.priority, 'pill ' + levelPillClass(row.priority)))
+      tr.append(
+        node('td', row.task),
+        node('td', row.team),
+        node('td', row.suggested_deadline),
+        priCell
+      )
+      tBody.append(tr)
+    }
+    taskTable.append(tHead, tBody)
+    taskWrap.append(taskTable)
+    taskPanel.append(taskWrap)
+
+    // 4. Volunteer Requirements & Suggested Responsibilities
+    const volPanel = autopilotBadgePanel(
+      '4. Volunteer Requirements & Responsibilities',
+      'Suggested shift roles and staffing distribution',
+      `${plan.volunteer_requirements.total_recommended} Total Recommended`,
+      'pill submitted'
+    )
+    const volBody = node('div', undefined, 'panel-body')
+    const volGrid = node('div', undefined, 'grid-2')
+    for (const role of plan.volunteer_requirements.roles) {
+      const card = node('article', undefined, 'metric-card')
+      const head = node('div', undefined, 'card-head')
+      head.append(
+        node('h3', role.role),
+        node('span', `${role.headcount} Volunteers`, 'pill open')
+      )
+      card.append(head, node('p', role.responsibilities || 'Coordinate assigned event-day desk operations.', 'reg-summary'))
+      volGrid.append(card)
+    }
+    volBody.append(volGrid)
+    volPanel.append(volBody)
+
+    // 5. Required Equipment & Resource Checklist
+    const equipPanel = autopilotBadgePanel(
+      '5. Required Equipment & Resource Checklist',
+      'Venue infrastructure, AV gear, signage, and logistics items',
+      `${plan.equipment_checklist.length} Items`,
+      'pill open'
+    )
+    const equipWrap = node('div', undefined, 'table-wrap')
+    const equipTable = node('table', undefined, 'data-table')
+    const eHead = node('thead')
+    const eHeadRow = node('tr')
+    for (const col of ['Equipment / Resource', 'Quantity', 'Category', 'Notes']) {
+      eHeadRow.append(node('th', col))
+    }
+    eHead.append(eHeadRow)
+    const eBody = node('tbody')
+    for (const item of plan.equipment_checklist) {
+      const tr = node('tr')
+      tr.append(
+        node('td', item.item),
+        node('td', item.quantity),
+        node('td', item.category),
+        node('td', item.notes || '—')
+      )
+      eBody.append(tr)
+    }
+    equipTable.append(eHead, eBody)
+    equipWrap.append(equipTable)
+    equipPanel.append(equipWrap)
+
+    // 6. Estimated Budget Allocation
+    const budgetPanel = autopilotBadgePanel(
+      '6. Estimated Budget Allocation',
+      `Advisory breakdown aligned with ${input.available_budget}`,
+      `${plan.budget_allocation.length} Categories`,
+      'pill open'
+    )
+    const budgetBody = node('div', undefined, 'panel-body')
+    for (const item of plan.budget_allocation) {
+      const row = node('div', undefined, 'dual-bar-row')
+      const head = node('div', undefined, 'bar-head')
+      head.append(
+        node('span', item.category),
+        node('span', `${item.estimated_amount} (${item.share_percent}%)`)
+      )
+      const track = node('div', undefined, 'bar-track-sm')
+      const fill = node('div', undefined, 'bar-fill-allocated')
+      fill.style.width = `${Math.max(4, Math.min(100, item.share_percent))}%`
+      track.append(fill)
+      row.append(head, track)
+      if (item.rationale) row.append(node('small', item.rationale, 'reg-summary'))
+      budgetBody.append(row)
+    }
+    budgetPanel.append(budgetBody)
+
+    // 7. Potential Event Risks & 8. Preventive Recommendations
+    const riskRecSplit = node('div', undefined, 'grid-2')
+
+    const riskPanel = autopilotBadgePanel(
+      '7. Potential Event Risks',
+      'Operational, technical, and crowd bottlenecks to watch',
+      `${plan.potential_risks.length} Risks`,
+      'pill blocked'
+    )
+    const riskBody = node('div', undefined, 'panel-body')
+    for (const risk of plan.potential_risks) {
+      const sevKey = risk.severity.toLowerCase()
+      const card = node('article', undefined, `risk-card sev-${sevKey}`)
+      const head = node('div', undefined, 'card-head')
+      head.append(
+        node('strong', risk.risk),
+        node('span', risk.severity, 'pill ' + levelPillClass(risk.severity))
+      )
+      card.append(head, node('p', risk.impact || 'May disrupt schedule or attendee experience.', 'reg-summary'))
+      riskBody.append(card)
+    }
+    riskPanel.append(riskBody)
+
+    const recPanel = autopilotBadgePanel(
+      '8. Preventive Recommendations',
+      'Proactive controls and contingency actions',
+      `${plan.preventive_recommendations.length} Actions`,
+      'pill submitted'
+    )
+    const recList = node('div')
+    for (const rec of plan.preventive_recommendations) {
+      const row = node('div', undefined, 'task-row')
+      const body = node('div', undefined, 'task-row-body')
+      body.append(
+        node('strong', rec.recommendation),
+        node('small', `Timing: ${rec.timing}`)
+      )
+      row.append(body, node('span', rec.target_risk_or_area, 'pill open'))
+      recList.append(row)
+    }
+    recPanel.append(recList)
+
+    riskRecSplit.append(riskPanel, recPanel)
+
+    outputWrap.append(
+      banner,
+      overviewPanel,
+      timelinePanel,
+      taskPanel,
+      volPanel,
+      equipPanel,
+      budgetPanel,
+      riskRecSplit
+    )
+  }
+
+  const validateFormInputs = () => {
+    formError.textContent = ''
+    const event_name = nameInput.value.trim()
+    const event_type = typeInput.value.trim()
+    const event_date = dateInput.value.trim()
+    const attendeesRaw = attendeesInput.value.trim()
+    const expected_attendees = Number(attendeesRaw)
+    const venue = venueInput.value.trim()
+    const available_budget = budgetInput.value.trim()
+    const event_objectives = objArea.value.trim()
+
+    const fail = (msg, el) => {
+      formError.textContent = msg
+      el?.focus()
+      return null
+    }
+
+    if (event_name.length < 2 || event_name.length > 120) {
+      return fail('Enter an event name (2–120 characters).', nameInput)
+    }
+    if (event_type.length < 2 || event_type.length > 80) {
+      return fail('Enter an event type (2–80 characters).', typeInput)
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(event_date)) {
+      return fail('Select a valid event date.', dateInput)
+    }
+    if (!attendeesRaw || !Number.isInteger(expected_attendees) || expected_attendees < 1 || expected_attendees > 50000) {
+      return fail('Expected attendees must be a whole number between 1 and 50,000.', attendeesInput)
+    }
+    if (venue.length < 2 || venue.length > 120) {
+      return fail('Enter the event venue (2–120 characters).', venueInput)
+    }
+    if (!available_budget || available_budget.length > 60 || /^\s*-\s*\d/.test(available_budget) || !/[a-z0-9]/i.test(available_budget)) {
+      return fail('Enter a valid available budget (e.g. INR 45,000 or 0 for free event).', budgetInput)
+    }
+    if (event_objectives.length < 10 || event_objectives.length > 1200) {
+      return fail('Describe event objectives in at least 10 characters (max 1200).', objArea)
+    }
+
+    return {
+      event_name,
+      event_type,
+      event_date,
+      expected_attendees,
+      venue,
+      available_budget,
+      event_objectives
+    }
+  }
+
+  const executeGeneration = async (payload, variation = 0) => {
+    if (isBusy) return
+    lastPayload = payload
+    setBusy(true)
+    setPreviewNotice('')
+    const loader = startLoadingSequence(payload.event_name)
+    try {
+      const [result] = await Promise.all([
+        api('ai/event-autopilot', { ...payload, variation }),
+        loader.waitMinChoreography()
+      ])
+      if (!stage.isConnected) return
+      renderPlanResult(result)
+      const isDemo = result.mode === 'demo' || Boolean(result.simulated)
+      setPreviewNotice(
+        isDemo
+          ? `Demo Mode (Simulated AI): Local event plan generated for "${result.input.event_name}" (not saved to database).`
+          : `Live Gemini AI draft generated for "${result.input.event_name}" (advisory only — not saved to database).`
+      )
+    } catch (error) {
+      if (!stage.isConnected) return
+      const message = error?.message || 'Failed to generate event plan.'
+      formError.textContent = message
+      setPreviewNotice(message)
+      const allowOfflineFallback = !error?.status || error.status >= 500
+      renderErrorState(message, allowOfflineFallback ? payload : null)
+    } finally {
+      loader.stop()
+      if (stage.isConnected) setBusy(false)
+    }
+  }
+
+  formBody.addEventListener('submit', event => {
+    event.preventDefault()
+    const payload = validateFormInputs()
+    if (!payload) return
+    variationCount = 0
+    executeGeneration(payload, 0)
+  })
+
+  renderEmptyState()
   workspace.append(configPanel, outputWrap)
   stage.append(workspace)
 }
 
-// B. AI Volunteer Matching — Candidate Discovery & Comparison
-const SAMPLE_CANDIDATES = [
-  { initials: 'AJ', name: 'Aarav Jain', dept: 'CSE · 3rd Year', match: 96, role: 'Technical Team', avail: 'Full Weekend · High', tags: ['Technical Skills', 'Management'], skills: ['Node.js', 'Wi-Fi Diagnostics', 'Git Support'], exp: 'Coordinated judge portal during 2025 coding sprint.' },
-  { initials: 'DP', name: 'Daksh Paliwal', dept: 'IT · 2nd Year', match: 92, role: 'Design & Stage', avail: 'Evenings & Day 1–2', tags: ['Design', 'Marketing'], skills: ['Swiss Typography', 'Signage Layout', 'Print Prepress'], exp: 'Designed orientation wayfinding banners and participant IDs.' },
-  { initials: 'RS', name: 'Riya Sharma', dept: 'CSE · 4th Year', match: 90, role: 'Operations Lead', avail: 'Full Availability', tags: ['Management', 'Technical Skills'], skills: ['Desk Flow', 'Volunteer Rosters', 'Escalation Handling'], exp: 'Managed check-in queues for 400+ attendees at annual summit.' },
-  { initials: 'AV', name: 'Ananya Verma', dept: 'ECE · 3rd Year', match: 88, role: 'Marketing & Outreach', avail: 'Weekdays + Event Days', tags: ['Marketing', 'Design'], skills: ['Copywriting', 'Campus Outreach', 'Photography'], exp: 'Led multi-club promotional campaign across 4 engineering blocks.' },
-  { initials: 'MP', name: 'Meera Patel', dept: 'CSBS · 2nd Year', match: 85, role: 'Hospitality Desk', avail: 'Morning & Afternoon Shifts', tags: ['Management'], skills: ['Guest Coordination', 'Scheduling', 'Inventory Logs'], exp: 'Handled speaker check-in and kit distribution at Robotics Workshop.' }
-]
-
+// B. AI Volunteer Matching — Offline Rule-Based Scoring & Ranking
 function renderVolunteerMatchingModule(stage) {
   stage.append(modulePageHeader(
     'AI Volunteer Matching',
-    'Evaluate candidate skill compatibility, shift availability, and suggested team placements.'
+    'Score and rank sample student volunteers by required skills, event focus, and shift availability.',
+    { sample: false, rightNode: node('span', 'Demo Mode · Simulated AI', 'pill demo-tag') }
   ))
 
-  const kpiStrip = node('div', undefined, 'metrics')
-  for (const [lbl, val, sub] of [
-    ['Candidates Screened', '5', 'Sample candidate pool'],
-    ['Top Match Fit', '96%', 'Technical Team lead role'],
-    ['High Availability', '3', 'Full-event availability'],
-    ['Target Roles Covered', '5 / 6', 'Across event teams']
-  ]) {
-    const k = node('article', undefined, 'metric')
-    k.append(node('h2', lbl), node('strong', val), node('span', sub))
-    kpiStrip.append(k)
-  }
-
-  const filterPanel = previewCardPanel('Candidate Discovery & Comparison', 'Filter profiles by skill cluster or availability', 'Sample Data')
-  let activeFilter = 'All'
+  const reqSkills = new Set(['Technical', 'Operations'])
+  let eventTypeVal = 'Hackathon'
+  let availVal = 'any'
+  let focusVal = 'Coding & AI'
   let searchQ = ''
   const selectedIds = new Set()
-  const controls = node('div', undefined, 'toolbar')
+
+  const configPanel = autopilotBadgePanel(
+    'Event Staffing Requirements',
+    'Adjust skills, track focus, and availability window to recompute candidate match scores',
+    'Demo Mode · Local Scoring',
+    'pill demo-tag'
+  )
+  const configBody = node('div', undefined, 'panel-body')
+  const controlsGrid = node('div', undefined, 'grid-3')
+
+  const typeSel = node('select')
+  for (const t of ['Hackathon', 'Technical Workshop', 'Seminar / Keynote', 'Cultural Showcase', 'Sports Tournament']) {
+    const o = node('option', t)
+    o.value = t
+    typeSel.append(o)
+  }
+  typeSel.value = eventTypeVal
+
+  const availSel = node('select')
+  for (const [val, lbl] of [
+    ['any', 'Any Shift Window'],
+    ['full_event', 'Full Event / Weekend'],
+    ['weekdays', 'Weekdays + Afternoon'],
+    ['morning', 'Morning / Half-Day']
+  ]) {
+    const o = node('option', lbl)
+    o.value = val
+    availSel.append(o)
+  }
+  availSel.value = availVal
+
+  const focusSel = node('select')
+  for (const f of [
+    'Coding & AI',
+    'Event Logistics',
+    'Branding & Media',
+    'Guest Relations',
+    'Hardware & Robotics',
+    'Sports & Outdoor',
+    'Seminars & Summits',
+    'Entrepreneurship'
+  ]) {
+    const o = node('option', f)
+    o.value = f
+    focusSel.append(o)
+  }
+  focusSel.value = focusVal
+
+  const wrapLbl = (txt, el) => {
+    const l = node('label', txt)
+    l.append(el)
+    return l
+  }
+  controlsGrid.append(
+    wrapLbl('Target Event Type', typeSel),
+    wrapLbl('Required Availability', availSel),
+    wrapLbl('Focus Interest / Track', focusSel)
+  )
+
+  const skillLabel = node('div', 'Required Skills (select one or more):', 'reg-summary')
+  const skillChipBar = node('div', undefined, 'toolbar-flush')
+  const SKILL_OPTIONS = ['Technical', 'Operations', 'Design', 'Marketing', 'Hospitality', 'Management', 'AV & Stage', 'Logistics', 'First Aid']
+
+  const searchRow = node('div', undefined, 'toolbar-flush')
   const searchInput = node('input')
   searchInput.type = 'search'
-  searchInput.placeholder = 'Search candidate name, skill, or role...'
-  controls.append(searchInput)
-  const chipWrap = node('div', undefined, 'toolbar-flush')
-  const filters = ['All', 'Technical Skills', 'Design', 'Marketing', 'Management', 'Availability']
-  const grid = node('div', undefined, 'grid-3')
+  searchInput.placeholder = 'Filter ranked candidates by name, skill, or role...'
+  const resetBtn = button('Reset Criteria', () => {
+    reqSkills.clear()
+    reqSkills.add('Technical')
+    reqSkills.add('Operations')
+    eventTypeVal = 'Hackathon'
+    availVal = 'any'
+    focusVal = 'Coding & AI'
+    searchQ = ''
+    typeSel.value = eventTypeVal
+    availSel.value = availVal
+    focusSel.value = focusVal
+    searchInput.value = ''
+    renderAll()
+  }, 'quiet')
+  searchRow.append(searchInput, resetBtn)
 
-  const drawCards = () => {
+  configBody.append(controlsGrid, skillLabel, skillChipBar, searchRow)
+  configPanel.append(configBody)
+
+  const kpiStrip = node('div', undefined, 'metrics')
+  const grid = node('div', undefined, 'grid-3 swiss-stagger')
+
+  const renderAll = () => {
+    for (const btn of skillChipBar.children) {
+      btn.setAttribute('aria-pressed', String(reqSkills.has(btn.textContent)))
+    }
+
+    const ranked = matchVolunteers({
+      event_type: eventTypeVal,
+      required_skills: [...reqSkills],
+      availability: availVal,
+      focus_interest: focusVal
+    }, DEMO_VOLUNTEER_PROFILES)
+
+    const q = searchQ.trim().toLowerCase()
+    const visible = ranked.filter(c =>
+      !q
+      || c.name.toLowerCase().includes(q)
+      || c.preferredRole.toLowerCase().includes(q)
+      || c.dept.toLowerCase().includes(q)
+      || c.skills.some(s => s.toLowerCase().includes(q))
+    )
+
+    const topCandidate = ranked[0]
+    const strongCount = ranked.filter(c => c.score >= 75).length
+    kpiStrip.replaceChildren()
+    for (const [lbl, val, sub, countVal, suffix] of [
+      ['Candidates Screened', String(ranked.length), 'Sample student profiles', ranked.length, ''],
+      ['Top Ranked Fit', topCandidate ? `${topCandidate.score}%` : '—', topCandidate ? `${topCandidate.name} · ${topCandidate.preferredRole}` : 'No matches', topCandidate ? topCandidate.score : null, '%'],
+      ['Strong Fits (≥75%)', String(strongCount), `For ${eventTypeVal}`, strongCount, ''],
+      ['Shortlisted Locally', String(selectedIds.size), 'Demo session only', selectedIds.size, '']
+    ]) {
+      const k = node('article', undefined, 'metric')
+      const strongEl = node('strong', val)
+      if (countVal !== null) animateCountUp(strongEl, countVal, { suffix })
+      k.append(node('h2', lbl), strongEl, node('span', sub))
+      kpiStrip.append(k)
+    }
+
     grid.replaceChildren()
-    const visible = SAMPLE_CANDIDATES.filter(c => {
-      const tagOk = activeFilter === 'All' || (activeFilter === 'Availability' ? c.avail.includes('Full') : c.tags.includes(activeFilter))
-      const q = searchQ.trim().toLowerCase()
-      const qOk = !q || c.name.toLowerCase().includes(q) || c.role.toLowerCase().includes(q) || c.skills.some(s => s.toLowerCase().includes(q))
-      return tagOk && qOk
-    })
+    restartAnimation(grid, 'swiss-stagger')
     if (!visible.length) {
-      grid.append(node('p', 'No sample candidates match the active search or filter.', 'empty panel'))
+      grid.append(node('p', 'No sample profiles match your search query.', 'empty panel'))
       return
     }
-    for (const c of visible) {
-      const card = node('article', undefined, 'metric-card' + (selectedIds.has(c.name) ? ' is-selected' : ''))
+
+    visible.forEach((c, idx) => {
+      const isTop = idx === 0 && !q
+      const cardCls = 'metric-card cand-card' + (isTop ? ' is-top-match' : '') + (selectedIds.has(c.id) ? ' is-selected' : '')
+      const card = node('article', undefined, cardCls)
       const head = node('div', undefined, 'cand-top')
       head.append(node('span', c.initials, 'cand-avatar'))
       const nameCol = node('div')
-      nameCol.append(node('h3', c.name), node('small', `${c.dept} · ${c.avail}`))
+      nameCol.append(node('h3', `#${idx + 1} · ${c.name}`), node('small', `${c.dept} · ${c.availLabel}`))
       head.append(nameCol)
+      if (isTop) head.append(node('span', 'Top Match', 'pill submitted'))
 
       const meter = node('div', undefined, 'match-meter')
       const meterHead = node('div', undefined, 'bar-head')
-      meterHead.append(node('span', `Suggested Role: ${c.role}`), node('span', `${c.match}% Match`))
+      meterHead.append(node('span', `Suggested Role: ${c.preferredRole}`), node('span', `${c.score}% Match`))
       const track = node('div', undefined, 'match-track')
       const fill = node('div', undefined, 'match-fill')
-      fill.style.width = `${c.match}%`
+      fill.style.width = `${c.score}%`
       track.append(fill)
       meter.append(meterHead, track)
 
+      const breakdownGrid = node('div', undefined, 'match-breakdown')
+      for (const [bLbl, bVal, bMax] of [
+        ['Skills', c.breakdown.skills, 50],
+        ['Interest', c.breakdown.interests, 25],
+        ['Avail', c.breakdown.availability, 25]
+      ]) {
+        const stat = node('div', undefined, 'match-stat')
+        stat.append(node('span', bLbl), node('strong', `${bVal} / ${bMax}`))
+        breakdownGrid.append(stat)
+      }
+      const explainLine = node('p', c.explanation, 'reg-summary')
+
       const pills = node('div', undefined, 'detail-pills')
-      for (const s of c.skills) pills.append(node('span', s, 'pill open'))
+      for (const s of c.skills) {
+        const isMatched = c.matchedSkills.includes(s)
+        pills.append(node('span', s, 'pill ' + (isMatched ? 'submitted' : 'open')))
+      }
 
       const foot = node('div', undefined, 'card-foot')
       foot.append(
-        button(selectedIds.has(c.name) ? 'Shortlisted ✓' : 'Shortlist (Local)', () => {
-          if (selectedIds.has(c.name)) selectedIds.delete(c.name)
-          else selectedIds.add(c.name)
-          setPreviewNotice('Candidate shortlist updated in local view only. Official approvals occur in Workspace → Volunteers & Shifts.')
-          drawCards()
+        button(selectedIds.has(c.id) ? 'Shortlisted ✓' : 'Shortlist (Demo)', () => {
+          if (selectedIds.has(c.id)) selectedIds.delete(c.id)
+          else selectedIds.add(c.id)
+          setPreviewNotice('Demo shortlist updated in browser only. Official volunteer approvals happen in Workspace → Volunteers & Shifts.')
+          renderAll()
         }, 'quiet'),
-        button('View Candidate Details', () => {
-          setupEditor(`${c.name} — Candidate Profile`, [
-            node('p', `Suggested Role: ${c.role} (${c.match}% Sample Match)`, 'pill submitted'),
-            node('p', `Department & Year: ${c.dept}`),
-            node('p', `Availability: ${c.avail}`),
+        button('Match Details', () => {
+          setupEditor(`${c.name} — Demo Match Breakdown`, [
+            node('p', `Demo Mode Match: ${c.score}% · Suggested Role: ${c.preferredRole}`, 'pill demo-tag'),
+            node('p', `Department & Availability: ${c.dept} · ${c.availLabel}`),
+            node('p', `Score Breakdown: Skills ${c.breakdown.skills}/50, Interest ${c.breakdown.interests}/25, Availability ${c.breakdown.availability}/25`),
+            node('p', `Why matched: ${c.explanation}`),
             node('p', `Prior Experience: ${c.exp}`),
-            node('p', 'Sample comparison profile only. Use Event Workspace to manage real volunteer records.', 'reg-summary')
+            node('p', 'Simulated AI scoring on sample student profiles. Manage official volunteers in Event Workspace.', 'reg-summary')
           ])
         }, 'quiet')
       )
-      card.append(head, meter, node('p', c.exp, 'reg-summary'), pills, foot)
+      card.append(head, meter, breakdownGrid, explainLine, pills, foot)
       grid.append(card)
-    }
-    for (const btn of chipWrap.children) btn.setAttribute('aria-pressed', String(btn.textContent === activeFilter))
+    })
   }
 
-  for (const f of filters) {
-    chipWrap.append(button(f, () => { activeFilter = f; drawCards() }, 'quiet'))
+  for (const sk of SKILL_OPTIONS) {
+    skillChipBar.append(button(sk, () => {
+      if (reqSkills.has(sk)) reqSkills.delete(sk)
+      else reqSkills.add(sk)
+      renderAll()
+    }, 'quiet'))
   }
-  searchInput.addEventListener('input', () => { searchQ = searchInput.value; drawCards() })
-  controls.append(chipWrap)
-  filterPanel.append(controls)
-  drawCards()
-  stage.append(kpiStrip, filterPanel, grid)
+  typeSel.addEventListener('change', () => { eventTypeVal = typeSel.value; renderAll() })
+  availSel.addEventListener('change', () => { availVal = availSel.value; renderAll() })
+  focusSel.addEventListener('change', () => { focusVal = focusSel.value; renderAll() })
+  searchInput.addEventListener('input', () => { searchQ = searchInput.value; renderAll() })
+
+  renderAll()
+  stage.append(kpiStrip, configPanel, grid)
 }
 
-// C. Meeting-to-Execution — Summary & Action Task Board
-const SAMPLE_MEETING_ACTIONS = [
-  { id: 'act1', item: 'Verify 300-seat hall capacity & projector throw alignment', owner: 'Operations Lead', dept: 'Operations', deadline: 'Friday · 17:00', priority: 'High', done: true },
-  { id: 'act2', item: 'Circulate volunteer call for Stage & Hospitality desks', owner: 'Riya Sharma', dept: 'Operations', deadline: 'Saturday · 12:00', priority: 'High', done: false },
-  { id: 'act3', item: 'Confirm backup Wi-Fi router allocation with IT support', owner: 'Technical Team', dept: 'Technical', deadline: 'Monday · 15:00', priority: 'Medium', done: false },
-  { id: 'act4', item: 'Finalize sponsor standee dimensions & print spec', owner: 'Design Team', dept: 'Design', deadline: 'Tuesday · 18:00', priority: 'Low', done: false }
-]
+// C. Meeting-to-Execution — Local Rule-Based Notes Parser & Editable Action Board
+const MEETING_PRESETS = {
+  hackathon: {
+    title: 'AcroTech Hackathon Planning Sync',
+    notes: [
+      'Confirmed 6-track hackathon layout for AcroTech Hackathon 2027.',
+      'Aditi will verify 300-seat Main Auditorium reservation and projector throw alignment by Friday 17:00.',
+      'Riya Sharma should circulate volunteer call for morning gate check-in and hospitality desks by Saturday 12:00.',
+      'Technical Team needs to confirm backup Wi-Fi router allocation with IT support by Monday 15:00.',
+      'Rohan can finalize sponsor standee dimensions and print spec by Tuesday.',
+      'Nobody volunteered to own the overnight power strip safety check.'
+    ].join('\n')
+  },
+  winterBuild: {
+    title: 'Winter Build Day Committee Notes',
+    notes: [
+      'We agreed to 60 seats for Winter Build Day.',
+      'Aditi says Seminar Hall B is tentatively held. The facilities office still needs to send the booking confirmation.',
+      'Rohan can design the poster by Dec 21, but do not publish it until the room is confirmed.',
+      'Meera sent the registration form to Ananya for review.',
+      'Nobody volunteered to own the accessibility check.'
+    ].join('\n')
+  }
+}
 
 function renderMeetingModule(stage) {
   stage.append(modulePageHeader(
     'Meeting-to-Execution',
-    'Distill committee discussions into structured decisions, accountable owners, and actionable checklists.'
+    'Paste committee meeting notes or load a local .txt/.md file to extract decisions, blockers, owners, and editable action items.',
+    { sample: false, rightNode: node('span', 'Demo Mode · Simulated AI', 'pill demo-tag') }
   ))
 
   const briefGrid = node('div', undefined, 'grid-2')
-  const notesPanel = previewCardPanel('AcroTech Hackathon Planning Meeting', '14 Jan 2027 · Main Block Room 204 · 45 mins', 'Sample Data')
-  const notesBody = node('div', undefined, 'panel-body')
-  const drop = node('div', undefined, 'dropzone-placeholder')
-  drop.append(
-    node('strong', 'Drop Meeting Transcript or Audio Notes (.txt, .md)'),
-    node('small', 'Upload simulation only — select to view sample extraction notice')
+  const notesPanel = autopilotBadgePanel(
+    'Committee Notes Input',
+    'Local rule-based extraction — zero network requests',
+    'Demo Mode',
+    'pill demo-tag'
   )
-  drop.addEventListener('click', () => {
-    setPreviewNotice('Transcript upload is simulated in this sample view. Showing pre-loaded notes for AcroTech Hackathon Planning Meeting.')
-  })
-  const sampleNotesBox = node('textarea')
-  sampleNotesBox.rows = 4
-  sampleNotesBox.readOnly = true
-  sampleNotesBox.value = 'Confirmed 6-track hackathon layout for AcroTech Hackathon 2027. Main Auditorium reserved provisionally pending AV check. Need 6 additional gate volunteers between 08:00 and 10:30 for team check-in.'
-  const btnBar = node('div', undefined, 'toolbar-flush')
-  btnBar.append(button('View Meeting Summary', () => {
-    setPreviewNotice('Sample summary refreshed from local committee notes.')
-    setupEditor('AcroTech Hackathon Planning Meeting — Summary', [
-      node('p', 'Date: 14 Jan 2027 · Sample Notes Digest', 'pill submitted'),
-      node('p', 'Organizing leads aligned on 4-student squad limits, split check-in counters, and two mentor review rounds on Day 1.'),
-      node('p', '4 action items extracted across Operations, Technical, and Design tracks.', 'reg-summary')
-    ])
-  }, 'primary'))
-  notesBody.append(drop, sampleNotesBox, btnBar)
-  notesPanel.append(notesBody)
+  const notesBody = node('div', undefined, 'panel-body')
 
-  const summaryPanel = previewCardPanel('Key Decisions Captured', 'Scannable outcomes from the committee sync')
-  const decBody = node('div', undefined, 'panel-body')
-  for (const [idx, title, desc] of [
-    ['01', 'Team Cap Standardized', 'Retain 4-member maximum team cap across all 6 hackathon tracks.'],
-    ['02', 'Split Check-In Counters', 'Run Alpha & Beta QR fast-track desks from 08:00 to 10:30.'],
-    ['03', 'Checkpoint Cadence', 'Lock Mentor Round 1 at 14:30 and prototype freeze check at 21:00.']
-  ]) {
-    const dc = node('div', undefined, 'metric-card')
-    dc.append(node('strong', `${idx} · ${title}`), node('p', desc, 'reg-summary'))
-    decBody.append(dc)
+  const presetBar = node('div', undefined, 'toolbar-flush')
+  const notesArea = node('textarea')
+  notesArea.rows = 6
+  notesArea.placeholder = 'Paste meeting notes or action bullets (e.g., "Aditi will confirm Main Auditorium by Friday 17:00...")'
+  notesArea.value = MEETING_PRESETS.hackathon.notes
+
+  const notesMetaBar = node('div', undefined, 'notes-meta-bar')
+  const notesCountSpan = node('span')
+  const updateNotesMeta = () => {
+    const raw = notesArea.value
+    const lines = raw.trim() ? raw.trim().split(/\r?\n/).length : 0
+    const words = raw.trim() ? raw.trim().split(/\s+/).length : 0
+    notesCountSpan.textContent = `${lines} line${lines === 1 ? '' : 's'} · ${words} word${words === 1 ? '' : 's'}`
   }
-  summaryPanel.append(decBody)
-  briefGrid.append(notesPanel, summaryPanel)
+  updateNotesMeta()
+  notesArea.addEventListener('input', updateNotesMeta)
+  notesMetaBar.append(notesCountSpan, node('span', 'Rule-based offline parser · Ready'))
 
-  const boardPanel = previewCardPanel('Extracted Action Items Board', 'Toggle completion locally to inspect execution flow', 'Sample Data')
-  const localActions = SAMPLE_MEETING_ACTIONS.map(x => ({ ...x }))
+  const refDateRow = node('div', undefined, 'two-col')
+  const refDateInput = node('input')
+  refDateInput.type = 'date'
+  refDateInput.value = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
+  const fileInput = node('input')
+  fileInput.type = 'file'
+  fileInput.accept = '.txt,.md,text/plain,text/markdown'
+
+  const lblRef = node('label', 'Reference Event Date (for relative deadlines)')
+  lblRef.append(refDateInput)
+  const lblFile = node('label', 'Load Local .txt / .md Notes (Offline)')
+  lblFile.append(fileInput)
+  refDateRow.append(lblRef, lblFile)
+
+  let extracted = parseMeetingNotes(notesArea.value, refDateInput.value)
+  let editableActions = extracted.actions.map(a => ({ ...a }))
+
+  const summaryPanel = autopilotBadgePanel(
+    'Captured Decisions & Open Blockers',
+    'Extracted locally from committee text',
+    'Rule-Based Digest',
+    'pill open'
+  )
+  const decBody = node('div', undefined, 'panel-body')
+
+  const boardPanel = autopilotBadgePanel(
+    'Extracted Action Items Board',
+    'Edit task text, owners, deadlines, or priorities inline (browser-only demo)',
+    'Editable Results',
+    'pill submitted'
+  )
+  const addRowBtn = button('+ Add Action Item', () => {
+    editableActions.push({
+      id: `act-${Date.now()}`,
+      item: 'New follow-up task',
+      owner: 'Organizing Team',
+      dept: 'General',
+      deadline: 'Before Next Sync',
+      priority: 'Medium',
+      done: false
+    })
+    drawRows()
+  }, 'quiet')
+  boardPanel.querySelector('.panel-top').append(addRowBtn)
+
+  const meetingStatsBar = node('div', undefined, 'meeting-metrics-bar')
+  boardPanel.append(meetingStatsBar)
+
   const tblWrap = node('div', undefined, 'table-wrap')
   const table = node('table', undefined, 'data-table')
   const thead = node('thead')
   const hr = node('tr')
-  for (const col of ['Done', 'Action Item', 'Owner', 'Target Deadline', 'Priority', 'State']) hr.append(node('th', col))
+  for (const col of ['Done', 'Action Item', 'Owner', 'Suggested Deadline', 'Priority', 'State', 'Remove']) {
+    hr.append(node('th', col))
+  }
   thead.append(hr)
   const tbody = node('tbody')
 
+  const drawDigest = () => {
+    decBody.replaceChildren()
+    restartAnimation(decBody)
+    decBody.append(node('p', extracted.summary, 'reg-summary'))
+
+    const decHead = node('h3', `Key Decisions (${extracted.decisions.length})`)
+    decBody.append(decHead)
+    if (extracted.decisions.length) {
+      for (let i = 0; i < extracted.decisions.length; i++) {
+        const dc = node('div', undefined, 'decision-card')
+        dc.append(node('strong', `0${i + 1} · Confirmed Decision`), node('p', extracted.decisions[i], 'reg-summary'))
+        decBody.append(dc)
+      }
+    } else {
+      decBody.append(node('p', 'No explicit finalized decisions detected. Include words like "agreed", "confirmed", or "approved".', 'reg-summary'))
+    }
+
+    const blkHead = node('h3', `Open Blockers & Gaps (${extracted.blockers.length})`)
+    decBody.append(blkHead)
+    if (extracted.blockers.length) {
+      for (const blk of extracted.blockers) {
+        const bc = node('div', undefined, 'risk-card sev-high')
+        const blkTop = node('div', undefined, 'card-head')
+        blkTop.append(node('strong', 'Open Blocker'), node('span', 'Needs Attention', 'pill blocked'))
+        bc.append(blkTop, node('p', blk, 'reg-summary'))
+        decBody.append(bc)
+      }
+    } else {
+      decBody.append(node('p', 'No unresolved blockers flagged in these notes.', 'reg-summary'))
+    }
+  }
+
+  const updateMeetingStats = () => {
+    const total = editableActions.length
+    const highCount = editableActions.filter(a => a.priority === 'High').length
+    const unassigned = editableActions.filter(a => /unassigned/i.test(a.owner)).length
+    const completed = editableActions.filter(a => a.done).length
+    meetingStatsBar.replaceChildren()
+    for (const [lbl, val] of [
+      ['Extracted Tasks', total],
+      ['High Priority', highCount],
+      ['Unassigned', unassigned],
+      ['Completed', completed]
+    ]) {
+      const chip = node('div', undefined, 'meeting-stat-chip')
+      chip.append(node('span', lbl), node('strong', String(val)))
+      meetingStatsBar.append(chip)
+    }
+  }
+
   const drawRows = () => {
+    updateMeetingStats()
     tbody.replaceChildren()
-    for (const act of localActions) {
+    if (!editableActions.length) {
+      const tr = node('tr')
+      const td = node('td', 'No action items extracted yet. Paste notes above and click Extract Action Items.')
+      td.colSpan = 7
+      tr.append(td)
+      tbody.append(tr)
+      return
+    }
+    for (const act of editableActions) {
       const tr = node('tr')
       const chkTd = node('td')
       const chk = node('input')
       chk.type = 'checkbox'
       chk.checked = act.done
+      chk.setAttribute('aria-label', 'Mark action complete')
       chk.addEventListener('change', () => {
         act.done = chk.checked
-        setPreviewNotice(`Updated local checklist state for "${act.item}" (not saved to backend).`)
         drawRows()
       })
       chkTd.append(chk)
 
       const itemTd = node('td')
-      itemTd.append(node('strong', act.item), node('small', `Track: ${act.dept}`))
+      const itemInput = node('input')
+      itemInput.type = 'text'
+      itemInput.value = act.item
+      itemInput.setAttribute('aria-label', 'Action item description')
+      itemInput.addEventListener('input', () => { act.item = itemInput.value })
+      itemTd.append(itemInput, node('small', `Inferred track: ${act.dept}`))
+
       const ownerTd = node('td')
-      ownerTd.append(node('span', act.owner, 'owner-chip'))
+      const ownerInput = node('input')
+      ownerInput.type = 'text'
+      ownerInput.value = act.owner
+      ownerInput.setAttribute('aria-label', 'Action owner')
+      ownerInput.addEventListener('input', () => {
+        act.owner = ownerInput.value
+        updateMeetingStats()
+      })
+      ownerTd.append(ownerInput)
+
+      const deadTd = node('td')
+      const deadInput = node('input')
+      deadInput.type = 'text'
+      deadInput.value = act.deadline
+      deadInput.setAttribute('aria-label', 'Suggested deadline')
+      deadInput.addEventListener('input', () => { act.deadline = deadInput.value })
+      deadTd.append(deadInput)
+
       const priTd = node('td')
-      priTd.append(node('span', act.priority, 'pill ' + (act.priority === 'High' ? 'blocked' : (act.priority === 'Medium' ? 'submitted' : 'open'))))
+      const priSel = node('select')
+      priSel.setAttribute('aria-label', 'Action priority')
+      for (const p of ['High', 'Medium', 'Low']) {
+        const o = node('option', p)
+        o.value = p
+        priSel.append(o)
+      }
+      priSel.value = act.priority
+      priSel.addEventListener('change', () => {
+        act.priority = priSel.value
+        updateMeetingStats()
+      })
+      priTd.append(priSel)
+
       const stTd = node('td')
       stTd.append(node('span', act.done ? 'Completed' : 'Pending', 'pill ' + (act.done ? 'approved' : 'open')))
-      tr.append(chkTd, itemTd, ownerTd, node('td', act.deadline), priTd, stTd)
+
+      const rmTd = node('td')
+      rmTd.append(button('Remove', () => {
+        editableActions = editableActions.filter(x => x.id !== act.id)
+        drawRows()
+      }, 'quiet'))
+
+      tr.append(chkTd, itemTd, ownerTd, deadTd, priTd, stTd, rmTd)
       tbody.append(tr)
     }
   }
+
+  const runExtraction = () => {
+    const text = notesArea.value.trim()
+    if (!text) {
+      setPreviewNotice('Enter or load meeting notes before extracting action items.')
+      return
+    }
+    updateNotesMeta()
+    const apply = () => {
+      extracted = parseMeetingNotes(text, refDateInput.value)
+      editableActions = extracted.actions.map(a => ({ ...a }))
+      drawDigest()
+      drawRows()
+      setPreviewNotice(`Demo Mode (Simulated AI): ${extracted.summary}`)
+    }
+    if (prefersReducedMotion()) {
+      apply()
+    } else {
+      setPreviewNotice('Demo Mode: Parsing decisions, blockers, owners & deadlines...')
+      setTimeout(apply, 180)
+    }
+  }
+
+  presetBar.append(
+    button('Extract Action Items', runExtraction, 'primary'),
+    button('Load Hackathon Notes', () => {
+      notesArea.value = MEETING_PRESETS.hackathon.notes
+      runExtraction()
+    }, 'quiet'),
+    button('Load Winter Build Day', () => {
+      notesArea.value = MEETING_PRESETS.winterBuild.notes
+      runExtraction()
+    }, 'quiet'),
+    button('Clear', () => {
+      notesArea.value = ''
+      extracted = { decisions: [], blockers: [], actions: [], summary: 'Cleared. Paste notes to extract action items.' }
+      editableActions = []
+      drawDigest()
+      drawRows()
+    }, 'quiet')
+  )
+
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files?.[0]
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      notesArea.value = String(reader.result || '')
+      runExtraction()
+    }
+    reader.readAsText(file)
+  })
+
+  notesBody.append(notesArea, notesMetaBar, refDateRow, presetBar)
+  notesPanel.append(notesBody)
+  summaryPanel.append(decBody)
+  briefGrid.append(notesPanel, summaryPanel)
+
+  drawDigest()
   drawRows()
   table.append(thead, tbody)
   tblWrap.append(table)
@@ -2729,70 +3654,158 @@ function renderMeetingModule(stage) {
   stage.append(briefGrid, boardPanel)
 }
 
-// D. Event Risk Predictor — Analytics & Risk Monitoring Dashboard
-const SAMPLE_RISKS = [
-  { title: 'Volunteer shortage at morning gate check-in', sev: 'High', cls: 'sev-high', area: 'Staffing', detail: 'Shift window 08:00–10:00 shows 4 unassigned gate slots.', action: 'Publish targeted volunteer call to 2nd-year CSE/IT cohorts.' },
-  { title: 'Sponsorship confirmation pending', sev: 'High', cls: 'sev-high', area: 'Partnerships', detail: 'Print backdrop deliverables awaiting final partner logo sign-off.', action: 'Enforce 48-hour creative cutoff before print release.' },
-  { title: 'Venue preparation incomplete', sev: 'Medium', cls: 'sev-medium', area: 'Facilities', detail: 'Power strip extension layout for Table Row C remains unverified.', action: 'Schedule campus electrician walkthrough 24 hours ahead.' },
-  { title: 'Technical equipment not confirmed', sev: 'Medium', cls: 'sev-medium', area: 'AV & IT', detail: 'Two spare HDMI adapters and lapel mic packs need checkout confirmation.', action: 'Reserve backup AV pack through Campus Resource Booking.' },
-  { title: 'Marketing activities behind schedule', sev: 'Low', cls: 'sev-low', area: 'Outreach', detail: 'Final reminder post for ECE & ME blocks pending circulation.', action: 'Distribute QR schedule poster via department coordinators.' }
-]
-
+// D. Event Risk Predictor — Deterministic Rule-Based Risk Analyzer
 function renderRiskModule(stage) {
   stage.append(modulePageHeader(
-    'Event Risk Predictor',
-    'Readiness telemetry, risk severity breakdown, staffing shortage tracking, and preventive mitigation steps.'
+    'AI Event Risk Predictor',
+    'Analyze attendance, venue capacity, budget, resources, and volunteer coverage using deterministic rules.',
+    { sample: false, rightNode: node('span', 'Demo Mode · Simulated AI', 'pill demo-tag') }
   ))
 
-  const telemetry = node('div', undefined, 'risk-telemetry')
-  const gauge = node('div', undefined, 'gauge-box')
-  gauge.append(makeReadinessGauge(74), node('strong', 'Overall Readiness'), node('small', 'Moderate risk index (38/100) · Sample'))
+  const formPanel = autopilotBadgePanel(
+    'Event Risk Parameters',
+    'Adjust metrics or load a scenario to analyze operational risks offline',
+    'Deterministic Rule Engine',
+    'pill demo-tag'
+  )
+  const formBody = node('form', undefined, 'panel-body')
 
-  const kpiWrap = node('div', undefined, 'grid-2')
-  for (const [title, val, pct, noteText] of [
-    ['Volunteer Staffing Coverage', '31 / 35', 89, '4 gate slots short in morning shift'],
-    ['Registration Pace', '216 / 300', 72, 'On track ahead of deadline'],
-    ['Task Completion Rate', '18 / 24', 75, '6 tasks open across 3 teams'],
-    ['Open Risk Blockers', '2 High · 2 Med', 45, 'Immediate attention recommended']
-  ]) {
-    const card = node('div', undefined, 'kpi-card')
-    const bar = node('div', undefined, 'seat-bar')
-    const fill = node('span')
-    fill.style.width = `${pct}%`
-    bar.append(fill)
-    card.append(node('span', title), node('strong', val), bar, node('small', noteText))
-    kpiWrap.append(card)
+  const typeSel = node('select')
+  for (const t of ['Hackathon', 'Workshop', 'Seminar', 'Cultural Showcase', 'Sports Tournament']) {
+    const o = node('option', t)
+    o.value = t
+    typeSel.append(o)
   }
-  telemetry.append(gauge, kpiWrap)
+  const venueTypeSel = node('select')
+  for (const vt of ['Auditorium', 'Computer Labs', 'Seminar Hall', 'Open Ground']) {
+    const o = node('option', vt)
+    o.value = vt
+    venueTypeSel.append(o)
+  }
+  const resStatusSel = node('select')
+  for (const rs of ['Confirmed', 'Tentative', 'Not Booked']) {
+    const o = node('option', rs)
+    o.value = rs
+    resStatusSel.append(o)
+  }
 
+  const numField = (val, min = 0) => {
+    const i = node('input')
+    i.type = 'number'
+    i.min = String(min)
+    i.value = String(val)
+    return i
+  }
+
+  const attendeesIn = numField(240, 1)
+  const capacityIn = numField(220, 1)
+  const daysIn = numField(6, 0)
+  const availBudgetIn = numField(35000, 0)
+  const reqBudgetIn = numField(50000, 0)
+  const confVolIn = numField(11, 0)
+  const targetVolIn = numField(22, 1)
+
+  const wrapLbl = (txt, el) => {
+    const l = node('label', txt)
+    l.append(el)
+    return l
+  }
+
+  const gridInputs = node('div', undefined, 'grid-3')
+  gridInputs.append(
+    wrapLbl('Event Type', typeSel),
+    wrapLbl('Venue Type', venueTypeSel),
+    wrapLbl('Venue & AV Status', resStatusSel),
+    wrapLbl('Expected Attendees', attendeesIn),
+    wrapLbl('Venue Capacity', capacityIn),
+    wrapLbl('Days Until Event', daysIn),
+    wrapLbl('Available Budget (INR)', availBudgetIn),
+    wrapLbl('Required Budget (INR)', reqBudgetIn),
+    wrapLbl('Confirmed Volunteers', confVolIn),
+    wrapLbl('Target Volunteers', targetVolIn)
+  )
+
+  const applyScenario = cfg => {
+    typeSel.value = cfg.event_type
+    venueTypeSel.value = cfg.venue_type
+    resStatusSel.value = cfg.resource_status
+    attendeesIn.value = String(cfg.expected_attendees)
+    capacityIn.value = String(cfg.venue_capacity)
+    daysIn.value = String(cfg.days_until_event)
+    availBudgetIn.value = String(cfg.available_budget)
+    reqBudgetIn.value = String(cfg.required_budget)
+    confVolIn.value = String(cfg.confirmed_volunteers)
+    targetVolIn.value = String(cfg.target_volunteers)
+    runAnalysis()
+  }
+
+  const presetRow = node('div', undefined, 'autopilot-form-actions')
+  const analyzeBtn = node('button', 'Analyze Event Risks', 'primary')
+  analyzeBtn.type = 'submit'
+  presetRow.append(
+    analyzeBtn,
+    button('Overbooked Hackathon', () => applyScenario({
+      event_type: 'Hackathon', venue_type: 'Computer Labs', resource_status: 'Tentative',
+      expected_attendees: 280, venue_capacity: 220, days_until_event: 4,
+      available_budget: 32000, required_budget: 50000, confirmed_volunteers: 9, target_volunteers: 24
+    }), 'quiet'),
+    button('Well-Prepared Workshop', () => applyScenario({
+      event_type: 'Workshop', venue_type: 'Seminar Hall', resource_status: 'Confirmed',
+      expected_attendees: 85, venue_capacity: 120, days_until_event: 18,
+      available_budget: 22000, required_budget: 18000, confirmed_volunteers: 8, target_volunteers: 8
+    }), 'quiet'),
+    button('Understaffed Outdoor Fest', () => applyScenario({
+      event_type: 'Cultural Showcase', venue_type: 'Open Ground', resource_status: 'Not Booked',
+      expected_attendees: 420, venue_capacity: 500, days_until_event: 8,
+      available_budget: 65000, required_budget: 75000, confirmed_volunteers: 10, target_volunteers: 30
+    }), 'quiet')
+  )
+
+  formBody.append(gridInputs, presetRow)
+  formPanel.append(formBody)
+
+  const telemetry = node('div', undefined, 'risk-telemetry')
   let sevFilter = 'All'
-  const riskPanel = previewCardPanel('Risk Monitoring Matrix', 'Filter operational risks by severity', 'Sample Data')
+  const riskPanel = autopilotBadgePanel('Risk Monitoring Matrix', 'Filter detected operational risks by severity', 'Demo Mode', 'pill demo-tag')
   const bar = node('div', undefined, 'toolbar')
-  const listWrap = node('div', undefined, 'panel-body')
+  const listWrap = node('div', undefined, 'panel-body swiss-stagger')
+  let currentAnalysis = null
+
+  const SEV_ORDER = { High: 0, Medium: 1, Low: 2 }
 
   const drawRisks = () => {
     listWrap.replaceChildren()
-    const items = SAMPLE_RISKS.filter(r => sevFilter === 'All' || r.sev === sevFilter)
+    restartAnimation(listWrap, 'swiss-stagger')
+    if (!currentAnalysis) return
+    const items = currentAnalysis.risks
+      .filter(r => sevFilter === 'All' || r.severity === sevFilter)
+      .sort((a, b) => (SEV_ORDER[a.severity] ?? 9) - (SEV_ORDER[b.severity] ?? 9))
+    if (!items.length) {
+      listWrap.append(node('p', `No ${sevFilter.toLowerCase()} severity risks detected for these parameters.`, 'empty'))
+    }
     for (const r of items) {
-      const card = node('article', undefined, `risk-card ${r.cls}`)
+      const sevCls = r.severity === 'High' ? 'sev-high' : (r.severity === 'Medium' ? 'sev-medium' : 'sev-low')
+      const badgeCls = r.severity === 'High' ? 'blocked' : (r.severity === 'Medium' ? 'submitted' : 'open')
+      const card = node('article', undefined, `risk-card ${sevCls}`)
       const top = node('div', undefined, 'card-head')
-      const badgeCls = r.sev === 'High' ? 'blocked' : (r.sev === 'Medium' ? 'submitted' : 'open')
       const pills = node('div', undefined, 'detail-pills')
-      pills.append(node('span', r.area, 'pill open'), node('span', `${r.sev} Risk`, 'pill ' + badgeCls))
+      pills.append(node('span', r.category, 'pill open'), node('span', `${r.severity} Risk`, 'pill ' + badgeCls))
       top.append(node('h3', r.title), pills)
+      const mitBox = node('div', undefined, 'risk-mitigation-box')
+      mitBox.append(node('strong', 'Recommended Mitigation: '), document.createTextNode(r.mitigation))
       const riskFoot = node('div', undefined, 'card-foot')
       riskFoot.append(button('Inspect Mitigation Plan', () => {
         setupEditor(`Mitigation Plan — ${r.title}`, [
-          node('p', `${r.sev} Severity · Workstream: ${r.area}`, 'pill ' + badgeCls),
-          node('p', `Observation: ${r.detail}`),
-          node('p', `Recommended Action: ${r.action}`),
-          node('p', 'Sample risk insight only — track real tasks and issues inside Event Workspace.', 'reg-summary')
+          node('p', `${r.severity} Severity · Category: ${r.category}`, 'pill ' + badgeCls),
+          node('p', `Rule Explanation: ${r.explanation}`),
+          node('p', `Mitigation Suggestion: ${r.mitigation}`),
+          node('p', 'Generated offline by the deterministic Risk Predictor rule engine.', 'reg-summary')
         ])
       }, 'quiet'))
       card.append(
         top,
-        node('p', r.detail),
-        node('p', `Preventive Action: ${r.action}`, 'reg-summary'),
+        node('p', r.explanation),
+        mitBox,
         riskFoot
       )
       listWrap.append(card)
@@ -2800,12 +3813,62 @@ function renderRiskModule(stage) {
     for (const b of bar.children) b.setAttribute('aria-pressed', String(b.textContent === sevFilter))
   }
 
+  const runAnalysis = () => {
+    currentAnalysis = predictEventRisks({
+      event_type: typeSel.value,
+      venue_type: venueTypeSel.value,
+      resource_status: resStatusSel.value,
+      expected_attendees: Number(attendeesIn.value) || 1,
+      venue_capacity: Number(capacityIn.value) || 1,
+      days_until_event: Math.max(0, Number(daysIn.value) || 0),
+      available_budget: Math.max(0, Number(availBudgetIn.value) || 0),
+      required_budget: Math.max(0, Number(reqBudgetIn.value) || 0),
+      confirmed_volunteers: Math.max(0, Number(confVolIn.value) || 0),
+      target_volunteers: Math.max(1, Number(targetVolIn.value) || 1)
+    })
+
+    telemetry.replaceChildren()
+    const isHighRisk = currentAnalysis.overallLevel === 'High Risk'
+    const gauge = node('div', undefined, 'gauge-box' + (isHighRisk ? ' is-high-risk' : ''))
+    gauge.append(
+      makeReadinessGauge(currentAnalysis.readinessScore, { highRisk: isHighRisk }),
+      node('strong', `Readiness: ${currentAnalysis.overallLevel}`),
+      node('small', `Risk index ${currentAnalysis.riskIndex}/100 · Demo Mode`)
+    )
+
+    const kpiWrap = node('div', undefined, 'grid-2')
+    const m = currentAnalysis.metrics
+    for (const [title, val, pct, noteText] of [
+      ['Volunteer Coverage', `${confVolIn.value} / ${targetVolIn.value}`, m.staffingPct, `${m.staffingPct}% of target crew confirmed`],
+      ['Venue Capacity Load', `${attendeesIn.value} / ${capacityIn.value}`, m.capacityPct, `${venueTypeSel.value} seat utilization`],
+      ['Budget Coverage', `${m.budgetPct}%`, m.budgetPct, `₹${Number(availBudgetIn.value || 0).toLocaleString('en-IN')} vs ₹${Number(reqBudgetIn.value || 0).toLocaleString('en-IN')}`],
+      ['Detected Blockers', `${m.highCount} High · ${m.medCount} Med`, Math.min(100, m.highCount * 35 + m.medCount * 15), `${currentAnalysis.risks.length} total risk rule matches`]
+    ]) {
+      const card = node('div', undefined, 'kpi-card')
+      const sBar = node('div', undefined, 'seat-bar')
+      const fill = node('span')
+      fill.style.width = `${Math.max(4, Math.min(100, pct))}%`
+      sBar.append(fill)
+      card.append(node('span', title), node('strong', val), sBar, node('small', noteText))
+      kpiWrap.append(card)
+    }
+    telemetry.append(gauge, kpiWrap)
+    drawRisks()
+  }
+
   for (const s of ['All', 'High', 'Medium', 'Low']) {
     bar.append(button(s, () => { sevFilter = s; drawRisks() }, 'quiet'))
   }
   riskPanel.append(bar, listWrap)
-  drawRisks()
-  stage.append(telemetry, riskPanel)
+
+  formBody.addEventListener('submit', e => {
+    e.preventDefault()
+    runAnalysis()
+    setPreviewNotice(`Demo Mode (Simulated AI): Risk telemetry updated (${currentAnalysis.overallLevel}, Readiness ${currentAnalysis.readinessScore}%).`)
+  })
+
+  runAnalysis()
+  stage.append(formPanel, telemetry, riskPanel)
 }
 
 // E. Smart QR Attendance — Event Check-In Dashboard
@@ -2866,7 +3929,7 @@ function renderQrAttendanceModule(stage) {
     const scanControls = node('div', undefined, 'toolbar-flush')
     const passInput = node('input')
     passInput.placeholder = 'Enter pass code (e.g. AITR-AIS-104)'
-    passInput.style.width = '230px'
+    passInput.style.width = 'min(230px, 100%)'
     scanControls.append(
       passInput,
       button('Scan QR', () => {
@@ -3230,113 +4293,275 @@ function renderAchievementPassportModule(stage) {
   stage.append(hero, split, certPanel)
 }
 
-// I. Budget & Expense Intelligence — Financial Analytics Dashboard
-const SAMPLE_BUDGET_DEPTS = [
-  { dept: 'Technical', allocated: 75000, spent: 61500, color: '#111214', note: 'Server credits, hardware test kits & stage AV cables' },
-  { dept: 'Hospitality', allocated: 65000, spent: 54000, color: '#1d4ed8', note: 'Faculty guest lunch & overnight participant refreshments' },
-  { dept: 'Marketing', allocated: 40000, spent: 28000, color: '#25272b', note: 'Campus standees, poster prints & outreach collateral' },
-  { dept: 'Logistics', allocated: 45000, spent: 22000, color: '#5a6069', note: 'Badge lanyards, table numbering & desk supplies' },
-  { dept: 'Design', allocated: 25000, spent: 13000, color: '#d9480f', note: 'Directional signage & stage backdrop fabrication' }
-]
-
-const formatInr = amt => '₹' + Number(amt).toLocaleString('en-IN')
+// I. Budget & Expense Intelligence — Interactive Allocation & Overrun Analyzer
+const formatInr = amt => '₹' + Math.round(Number(amt) || 0).toLocaleString('en-IN')
 
 function renderBudgetModule(stage) {
+  let totalBudgetVal = 100000
+  let attendeesVal = 250
+  let categoryVal = 'Hackathon'
+  let categories = generateBudgetAllocations(totalBudgetVal, categoryVal, 0.72)
+  let lastAnalysis = analyzeBudget({ total_budget: totalBudgetVal, expected_attendees: attendeesVal, categories })
+
   const reportBtn = button('Preview Budget Report', () => {
-    setPreviewNotice('Sample INR financial report opened locally. No payments or accounting ledger writes occur.')
-    setupEditor('Club Budget Summary — INR', [
-      node('p', 'Sample Financial Summary · Read-Only', 'pill sample-tag'),
-      node('p', 'Allocated: ₹2,50,000 · Expended: ₹1,78,500 · Remaining: ₹71,500 (71% utilized).'),
-      node('p', 'Highest Spend Share: Technical (34%) and Hospitality (30%).'),
-      node('p', 'Optimization Tip: Consolidate banner and standee print batches to save an estimated ₹6,500.', 'reg-summary')
+    const a = lastAnalysis
+    setPreviewNotice('Demo Mode (Simulated AI): Local INR budget report opened. No ledger writes occur.')
+    setupEditor('Club Budget Intelligence — INR', [
+      node('p', `Demo Mode · ${a.totalOverspent ? 'Overspend Detected' : 'Within Budget'}`, 'pill ' + (a.totalOverspent ? 'blocked' : 'demo-tag')),
+      node('p', `Event Cap: ${formatInr(a.totalBudget)} · Allocated: ${formatInr(a.totalAllocated)} · Spent: ${formatInr(a.totalSpent)} (${a.overallUtilPct}% utilized).`),
+      node('p', `Remaining Balance: ${a.remaining >= 0 ? formatInr(a.remaining) : `-${formatInr(Math.abs(a.remaining))}`} · Cost/Attendee: ${formatInr(a.costPerAttendee)}`),
+      node('p', `Top Recommendation: ${a.recommendations[0] || 'Keep monitoring category burn.'}`, 'reg-summary')
     ])
   }, 'primary')
 
   stage.append(modulePageHeader(
     'Budget & Expense Intelligence',
-    'Track event allocations, department expenditure ratios, and cost optimization opportunities in INR.',
-    { rightNode: reportBtn }
+    'Generate category allocations from your total event budget, adjust category spend, and detect overspending automatically.',
+    { sample: false, rightNode: node('span', 'Demo Mode · Simulated AI', 'pill demo-tag') }
   ))
 
-  const kpis = node('div', undefined, 'metrics')
-  for (const [title, val, sub] of [
-    ['Allocated Budget', '₹2,50,000', 'Event season cap (Sample)'],
-    ['Total Expenditure', '₹1,78,500', 'Recorded across 5 teams'],
-    ['Remaining Balance', '₹71,500', '29% unspent reserve'],
-    ['Budget Utilization', '71%', 'Within allocated threshold']
-  ]) {
-    const k = node('article', undefined, 'metric')
-    k.append(node('h2', title), node('strong', val), node('span', sub))
-    kpis.append(k)
-  }
+  const configPanel = autopilotBadgePanel(
+    'Budget & Category Controls',
+    'Set total event budget and category to generate allocations, or edit line items below',
+    'Local Simulation',
+    'pill demo-tag'
+  )
+  configPanel.querySelector('.panel-top').append(reportBtn)
 
-  const chartSplit = node('div', undefined, 'grid-2')
-  const chartPanel = previewCardPanel('Department Budget vs Actual Spend', 'Charcoal = Allocated · Cobalt = Actual Spent', 'Sample Data')
-  const bars = node('div', undefined, 'bar-list')
-  for (const d of SAMPLE_BUDGET_DEPTS) {
-    const utilPct = Math.round((d.spent / d.allocated) * 100)
-    const row = node('div', undefined, 'dual-bar-row')
-    const head = node('div', undefined, 'bar-head')
-    head.append(node('span', `${d.dept} (${utilPct}% used)`), node('strong', `${formatInr(d.spent)} / ${formatInr(d.allocated)}`))
-    const dual = node('div', undefined, 'dual-bars')
-    const t1 = node('div', undefined, 'bar-track-sm')
-    const f1 = node('div', undefined, 'bar-fill-allocated')
-    f1.style.width = `${Math.round((d.allocated / 75000) * 100)}%`
-    t1.append(f1)
-    const t2 = node('div', undefined, 'bar-track-sm')
-    const f2 = node('div', undefined, d.spent > d.allocated ? 'bar-fill-over' : 'bar-fill-actual')
-    f2.style.width = `${Math.round((d.spent / 75000) * 100)}%`
-    t2.append(f2)
-    dual.append(t1, t2)
-    row.append(head, dual)
-    bars.append(row)
+  const configBody = node('form', undefined, 'panel-body')
+  const ctrlGrid = node('div', undefined, 'grid-3')
+
+  const totalBudgetIn = node('input')
+  totalBudgetIn.type = 'number'
+  totalBudgetIn.min = '0'
+  totalBudgetIn.step = '500'
+  totalBudgetIn.value = String(totalBudgetVal)
+
+  const attendeesIn = node('input')
+  attendeesIn.type = 'number'
+  attendeesIn.min = '1'
+  attendeesIn.value = String(attendeesVal)
+
+  const catSel = node('select')
+  for (const c of ['Hackathon', 'Technical Workshop', 'Seminar / Conference', 'Cultural Showcase', 'Sports Tournament']) {
+    const o = node('option', c)
+    o.value = c
+    catSel.append(o)
   }
+  catSel.value = categoryVal
+
+  const wrapLbl = (txt, el) => {
+    const l = node('label', txt)
+    l.append(el)
+    return l
+  }
+  ctrlGrid.append(
+    wrapLbl('Total Event Budget (INR)', totalBudgetIn),
+    wrapLbl('Expected Attendees', attendeesIn),
+    wrapLbl('Event Category', catSel)
+  )
+
+  const btnRow = node('div', undefined, 'autopilot-form-actions')
+  const allocBtn = node('button', 'Auto-Allocate Budget', 'primary')
+  allocBtn.type = 'submit'
+  const overspendBtn = button('Simulate Overspend', () => {
+    totalBudgetVal = Math.max(1000, Number(totalBudgetIn.value) || 100000)
+    attendeesVal = Math.max(1, Number(attendeesIn.value) || 250)
+    categoryVal = catSel.value
+    categories = generateBudgetAllocations(totalBudgetVal, categoryVal, 0.85)
+    if (categories[0]) categories[0].spent = Math.round(categories[0].allocated * 1.25)
+    if (categories[1]) categories[1].spent = Math.round(categories[1].allocated * 1.32)
+    redrawDashboard(true)
+    setPreviewNotice('Demo Mode (Simulated AI): Simulated category overspending — check alerts and orange bars below.')
+  }, 'quiet')
+  btnRow.append(allocBtn, overspendBtn)
+  configBody.append(ctrlGrid, btnRow)
+  configPanel.append(configBody)
+
+  const kpis = node('div', undefined, 'metrics')
+  const alertsPanel = autopilotBadgePanel('Overspending & Variance Alerts', 'Real-time rule checks across category caps', 'Status', 'pill open')
+  alertsPanel.classList.add('budget-alert-banner')
+  const alertsBody = node('div', undefined, 'panel-body')
+  const chartSplit = node('div', undefined, 'grid-2')
+  const chartPanel = autopilotBadgePanel('Category Budget vs Actual Spend', 'Charcoal = Allocated · Cobalt = Within Cap · Orange = Overspent', 'Demo Mode', 'pill demo-tag')
+  const bars = node('div', undefined, 'bar-list')
   chartPanel.append(bars)
 
-  const distPanel = previewCardPanel('Spend Distribution & Cost Insights', 'Share of ₹1,78,500 total expenditure')
+  const distPanel = autopilotBadgePanel('Spend Distribution & Recommendations', 'Share of total expenditure & cost actions')
   const distBody = node('div', undefined, 'panel-body')
-  const segBar = node('div', undefined, 'cost-dist-bar')
-  const legend = node('div', undefined, 'cost-legend')
-  for (const d of SAMPLE_BUDGET_DEPTS) {
-    const share = Math.round((d.spent / 178500) * 100)
-    const seg = node('span')
-    seg.style.width = `${share}%`
-    seg.style.background = d.color
-    segBar.append(seg)
-    const lg = node('span')
-    const dot = node('i', undefined, 'cost-dot')
-    dot.style.background = d.color
-    lg.append(dot, document.createTextNode(`${d.dept} (${share}%)`))
-    legend.append(lg)
-  }
-  const recList = node('ul', undefined, 'checklist-notes')
-  for (const tip of [
-    'Batch Design and Marketing print orders together to reduce unit printing rates (~₹6,500 est. savings).',
-    'Use campus-owned AV gear before renting external microphones (~₹4,200 est. savings).',
-    'Finalize overnight catering headcounts 24h post registration close to avoid over-ordering.'
-  ]) recList.append(node('li', tip))
-  distBody.append(segBar, legend, node('h3', 'Cost-Saving Recommendations'), recList)
   distPanel.append(distBody)
   chartSplit.append(chartPanel, distPanel)
 
-  const tablePanel = previewCardPanel('Department Expense Breakdown', 'Line-item allocation and utilization overview', 'Sample Data')
+  const tablePanel = autopilotBadgePanel('Editable Category Allocation & Spend', 'Edit Allocated or Actual Spent values directly to recalculate live', 'Interactive')
   const tblWrap = node('div', undefined, 'table-wrap')
   const table = node('table', undefined, 'data-table')
   const thead = node('thead')
   const hr = node('tr')
-  for (const h of ['Department', 'Allocated', 'Actual Spent', 'Utilization', 'Primary Items']) hr.append(node('th', h))
+  for (const h of ['Category', 'Allocated (INR)', 'Actual Spent (INR)', 'Utilization', 'Status', 'Focus Items']) hr.append(node('th', h))
   thead.append(hr)
   const tbody = node('tbody')
-  for (const d of SAMPLE_BUDGET_DEPTS) {
-    const tr = node('tr')
-    const util = Math.round((d.spent / d.allocated) * 100)
-    tr.append(node('td', d.dept), node('td', formatInr(d.allocated)), node('td', formatInr(d.spent)), node('td', `${util}%`), node('td', d.note))
-    tbody.append(tr)
-  }
   table.append(thead, tbody)
   tblWrap.append(table)
   tablePanel.append(tblWrap)
-  stage.append(kpis, chartSplit, tablePanel)
+
+  const redrawDashboard = (rebuildTable = false) => {
+    lastAnalysis = analyzeBudget({
+      total_budget: totalBudgetVal,
+      expected_attendees: attendeesVal,
+      categories
+    })
+    const a = lastAnalysis
+
+    kpis.replaceChildren()
+    for (const [title, val, sub] of [
+      ['Event Budget Cap', formatInr(a.totalBudget), `${categoryVal} · ${attendeesVal} attendees`],
+      ['Total Allocated', formatInr(a.totalAllocated), a.totalAllocated > a.totalBudget ? `Over cap by ${formatInr(a.totalAllocated - a.totalBudget)}` : 'Within event budget cap'],
+      ['Total Expenditure', formatInr(a.totalSpent), `${a.overallUtilPct}% utilized · ${formatInr(a.costPerAttendee)}/attendee`],
+      ['Remaining Balance', a.remaining >= 0 ? formatInr(a.remaining) : `-${formatInr(Math.abs(a.remaining))}`, a.remaining < 0 ? 'Budget overrun detected' : 'Available reserve']
+    ]) {
+      const k = node('article', undefined, 'metric')
+      k.append(node('h2', title), node('strong', val), node('span', sub))
+      kpis.append(k)
+    }
+
+    alertsBody.replaceChildren()
+    alertsPanel.classList.toggle('is-overspent', a.totalOverspent)
+    const alertBadge = alertsPanel.querySelector('.panel-top .pill')
+    if (a.totalOverspent) {
+      alertBadge.className = 'pill blocked'
+      alertBadge.textContent = 'Overspend Detected'
+    } else if (a.alerts.length) {
+      alertBadge.className = 'pill submitted'
+      alertBadge.textContent = 'Watchlist'
+    } else {
+      alertBadge.className = 'pill approved'
+      alertBadge.textContent = 'Healthy'
+    }
+
+    if (!a.alerts.length) {
+      alertsBody.append(node('p', 'All categories are within allocated budgets with healthy remaining reserve.', 'reg-summary'))
+    } else {
+      const alertGrid = node('div', undefined, 'grid-2')
+      for (const al of a.alerts) {
+        const sevCls = al.severity === 'High' ? 'sev-high' : 'sev-medium'
+        const card = node('article', undefined, `risk-card ${sevCls}`)
+        const top = node('div', undefined, 'card-head')
+        top.append(node('strong', al.title), node('span', al.severity, 'pill ' + (al.severity === 'High' ? 'blocked' : 'submitted')))
+        card.append(top, node('p', al.detail, 'reg-summary'))
+        alertGrid.append(card)
+      }
+      alertsBody.append(alertGrid)
+    }
+
+    const maxScale = Math.max(1, ...a.categories.map(c => Math.max(c.allocated, c.spent)))
+    bars.replaceChildren()
+    for (const d of a.categories) {
+      const row = node('div', undefined, 'dual-bar-row')
+      const head = node('div', undefined, 'bar-head')
+      head.append(
+        node('span', `${d.dept} (${d.utilPct}% used${d.overspent ? ' · OVERSPENT' : ''})`),
+        node('strong', `${formatInr(d.spent)} / ${formatInr(d.allocated)}`)
+      )
+      const dual = node('div', undefined, 'dual-bars')
+      const t1 = node('div', undefined, 'bar-track-sm')
+      const f1 = node('div', undefined, 'bar-fill-allocated')
+      f1.style.width = `${Math.round((d.allocated / maxScale) * 100)}%`
+      t1.append(f1)
+      const t2 = node('div', undefined, 'bar-track-sm')
+      const f2 = node('div', undefined, d.overspent ? 'bar-fill-over' : 'bar-fill-actual')
+      f2.style.width = `${Math.round((d.spent / maxScale) * 100)}%`
+      t2.append(f2)
+      dual.append(t1, t2)
+      row.append(head, dual)
+      bars.append(row)
+    }
+
+    distBody.replaceChildren()
+    const segBar = node('div', undefined, 'cost-dist-bar')
+    const legend = node('div', undefined, 'cost-legend')
+    const spentBase = Math.max(1, a.totalSpent)
+    for (const d of a.categories) {
+      const share = Math.round((d.spent / spentBase) * 100)
+      const seg = node('span')
+      seg.style.width = `${share}%`
+      seg.style.background = d.overspent ? '#d9480f' : d.color
+      segBar.append(seg)
+      const lg = node('span')
+      const dot = node('i', undefined, 'cost-dot')
+      dot.style.background = d.overspent ? '#d9480f' : d.color
+      lg.append(dot, document.createTextNode(`${d.dept} (${share}%)`))
+      legend.append(lg)
+    }
+    const recList = node('ul', undefined, 'checklist-notes')
+    for (const tip of a.recommendations) recList.append(node('li', tip))
+    distBody.append(segBar, legend, node('h3', 'Cost & Rebalancing Recommendations'), recList)
+
+    if (rebuildTable) {
+      tbody.replaceChildren()
+      a.categories.forEach((d, idx) => {
+        const tr = node('tr')
+
+        const allocTd = node('td')
+        const allocInput = node('input')
+        allocInput.type = 'number'
+        allocInput.min = '0'
+        allocInput.step = '500'
+        allocInput.value = String(d.allocated)
+        allocInput.setAttribute('aria-label', `${d.dept} allocated INR`)
+
+        const spentTd = node('td')
+        const spentInput = node('input')
+        spentInput.type = 'number'
+        spentInput.min = '0'
+        spentInput.step = '500'
+        spentInput.value = String(d.spent)
+        spentInput.setAttribute('aria-label', `${d.dept} spent INR`)
+
+        const utilTd = node('td', `${d.utilPct}%`)
+        const stTd = node('td')
+        const updateRowBadges = rowAnalysis => {
+          const item = rowAnalysis.categories[idx]
+          utilTd.textContent = `${item.utilPct}%`
+          stTd.replaceChildren(node(
+            'span',
+            item.overspent ? 'Overspent' : (item.highBurn ? 'Near Cap' : 'On Track'),
+            'pill ' + (item.overspent ? 'blocked' : (item.highBurn ? 'submitted' : 'open'))
+          ))
+        }
+
+        allocInput.addEventListener('input', () => {
+          categories[idx].allocated = Math.max(0, Number(allocInput.value) || 0)
+          redrawDashboard(false)
+          updateRowBadges(lastAnalysis)
+        })
+        spentInput.addEventListener('input', () => {
+          categories[idx].spent = Math.max(0, Number(spentInput.value) || 0)
+          redrawDashboard(false)
+          updateRowBadges(lastAnalysis)
+        })
+
+        allocTd.append(allocInput)
+        spentTd.append(spentInput)
+        updateRowBadges(a)
+        tr.append(node('td', d.dept), allocTd, spentTd, utilTd, stTd, node('td', d.note))
+        tbody.append(tr)
+      })
+    }
+  }
+
+  configBody.addEventListener('submit', e => {
+    e.preventDefault()
+    totalBudgetVal = Math.max(0, Number(totalBudgetIn.value) || 0)
+    attendeesVal = Math.max(1, Number(attendeesIn.value) || 1)
+    categoryVal = catSel.value
+    categories = generateBudgetAllocations(totalBudgetVal, categoryVal, 0.72)
+    redrawDashboard(true)
+    setPreviewNotice(`Demo Mode (Simulated AI): Generated ${categoryVal} allocation for ${formatInr(totalBudgetVal)} across ${categories.length} categories.`)
+  })
+
+  alertsPanel.append(alertsBody)
+  redrawDashboard(true)
+  stage.append(configPanel, kpis, alertsPanel, chartSplit, tablePanel)
 }
 
 // J. Campus Opportunity Engine — Unstop-Style Discovery Feed
@@ -3455,6 +4680,7 @@ function openPreviewModule(moduleId) {
 
   const stage = byId('preview-stage')
   stage.replaceChildren()
+  restartAnimation(stage)
   if (targetId === 'tools-overview') renderAdminToolsOverview(stage)
   else if (targetId === 'ai-autopilot') renderAutopilotModule(stage)
   else if (targetId === 'ai-matching') renderVolunteerMatchingModule(stage)
